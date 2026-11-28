@@ -1,0 +1,539 @@
+{
+  "customers": [
+    {
+      "id": "cust_rahim",
+      "code": "CUST-001",
+      "name": "রহিম (Rahim)",
+      "phone": "+880 1711-234567",
+      "address": "Motijheel Commercial Area, Dhaka",
+      "notes": "Regular SAR & USD buyer",
+      "createdAt": "2026-11-26T09:15:00.000Z"
+    },
+    {
+      "id": "cust_karim",
+      "code": "CUST-002",
+      "name": "করিম (Karim)",
+      "phone": "+880 1819-876543",
+      "address": "Gulshan-1, Dhaka",
+      "notes": "Often settles third-party wallet payments",
+      "createdAt": "2026-11-26T09:15:00.000Z"
+    },
+    {
+      "id": "cust_salman",
+      "code": "CUST-003",
+      "name": "সালমান (Salman)",
+      "phone": "+880 1912-345678",
+      "address": "Agrabad, Chattogram",
+      "notes": "Corporate AED remittances",
+      "createdAt": "2026-11-26T10:15:00.000Z"
+    },
+    {
+      "id": "cust_nadia",
+      "code": "CUST-004",
+      "name": "নাদিয়া (Nadia)",
+      "phone": "+880 1614-998877",
+      "address": "Banani, Dhaka",
+      "notes": "EUR & GBP client",
+      "createdAt": "2026-11-26T11:15:00.000Z"
+    }
+  ],
+  "accounts": [
+    {
+      "id": "acc_cash_main",
+      "name": "Main Cash Counter",
+      "method": "Cash",
+      "accountNumber": "CASH-01",
+      "openingBalance": 250000,
+      "createdAt": "2026-11-26T08:15:00.000Z"
+    },
+    {
+      "id": "acc_bank_city",
+      "name": "City Bank Corporate",
+      "method": "Bank",
+      "accountNumber": "1102-448912-001",
+      "openingBalance": 1200000,
+      "createdAt": "2026-11-26T08:15:00.000Z"
+    },
+    {
+      "id": "acc_bank_dbbl",
+      "name": "Dutch-Bangla Bank",
+      "method": "Bank",
+      "accountNumber": "101-120-0094812",
+      "openingBalance": 850000,
+      "createdAt": "2026-11-26T08:15:00.000Z"
+    },
+    {
+      "id": "acc_wallet_bkash",
+      "name": "bKash Merchant",
+      "method": "Wallet",
+      "accountNumber": "01700-112233",
+      "openingBalance": 180000,
+      "createdAt": "2026-11-26T08:15:00.000Z"
+    },
+    {
+      "id": "acc_wallet_nagad",
+      "name": "Nagad Business",
+      "method": "Wallet",
+      "accountNumber": "01800-445566",
+      "openingBalance": 125000,
+      "createdAt": "2026-11-26T08:15:00.000Z"
+    }
+  ],
+  "purchases": [
+    {
+      "id": "pur_001",
+      "txCode": "CP-001",
+      "dateTime": "2026-11-27T10:15:00.000Z",
+      "customerId": "cust_rahim",
+      "currency": "SAR",
+      "exchangeRate": 33.5,
+      "currencyAmount": 1000,
+      "currencyValueBdt": 33500,
+      "purchaseCharge": 300,
+      "totalBdt": 33800,
+      "notes": "Morning SAR batch — settled via split Bank + Third-Party Wallet",
+      "createdAt": "2026-11-27T10:15:00.000Z"
+    },
+    {
+      "id": "pur_002",
+      "txCode": "CP-002",
+      "dateTime": "2026-11-27T12:30:00.000Z",
+      "customerId": "cust_rahim",
+      "currency": "USD",
+      "exchangeRate": 121,
+      "currencyAmount": 500,
+      "currencyValueBdt": 60500,
+      "purchaseCharge": 500,
+      "totalBdt": 61000,
+      "notes": "Afternoon USD purchase — partial bank transfer received",
+      "createdAt": "2026-11-27T12:30:00.000Z"
+    },
+    {
+      "id": "pur_003",
+      "txCode": "CP-003",
+      "dateTime": "2026-11-27T14:10:00.000Z",
+      "customerId": "cust_rahim",
+      "currency": "SAR",
+      "exchangeRate": 33.5,
+      "currencyAmount": 2000,
+      "currencyValueBdt": 67000,
+      "purchaseCharge": 400,
+      "totalBdt": 67400,
+      "notes": "Evening SAR booking — awaiting settlement",
+      "createdAt": "2026-11-27T14:10:00.000Z"
+    },
+    {
+      "id": "pur_004",
+      "txCode": "CP-004",
+      "dateTime": "2026-11-26T14:15:00.000Z",
+      "customerId": "cust_salman",
+      "currency": "AED",
+      "exchangeRate": 32.95,
+      "currencyAmount": 2000,
+      "currencyValueBdt": 65900,
+      "purchaseCharge": 450,
+      "totalBdt": 66350,
+      "notes": "AED trade settlement",
+      "createdAt": "2026-11-26T14:15:00.000Z"
+    },
+    {
+      "id": "pur_005",
+      "txCode": "CP-005",
+      "dateTime": "2026-11-26T16:15:00.000Z",
+      "customerId": "cust_nadia",
+      "currency": "EUR",
+      "exchangeRate": 131.5,
+      "currencyAmount": 400,
+      "currencyValueBdt": 52600,
+      "purchaseCharge": 350,
+      "totalBdt": 52950,
+      "notes": "EUR travel allocation",
+      "createdAt": "2026-11-26T16:15:00.000Z"
+    }
+  ],
+  "payments": [
+    {
+      "id": "pay_001",
+      "paymentCode": "PAY-001",
+      "purchaseId": "pur_001",
+      "dateTime": "2026-11-27T10:20:00.000Z",
+      "paymentBy": "Self",
+      "payerCustomerId": "cust_rahim",
+      "method": "Bank",
+      "accountId": "acc_bank_city",
+      "amount": 20000,
+      "charge": 50,
+      "chargeMode": "customer",
+      "totalPayment": 20050,
+      "notes": "Bank transfer tranche 1",
+      "createdAt": "2026-11-27T10:20:00.000Z"
+    },
+    {
+      "id": "pay_002",
+      "paymentCode": "PAY-002",
+      "purchaseId": "pur_001",
+      "dateTime": "2026-11-27T10:45:00.000Z",
+      "paymentBy": "Other Customer",
+      "payerCustomerId": "cust_karim",
+      "method": "Wallet",
+      "accountId": "acc_wallet_bkash",
+      "amount": 13800,
+      "charge": 100,
+      "chargeMode": "customer",
+      "totalPayment": 13900,
+      "notes": "Settled on behalf of Rahim via bKash",
+      "createdAt": "2026-11-27T10:45:00.000Z"
+    },
+    {
+      "id": "pay_003",
+      "paymentCode": "PAY-003",
+      "purchaseId": "pur_002",
+      "dateTime": "2026-11-27T12:40:00.000Z",
+      "paymentBy": "Self",
+      "payerCustomerId": "cust_rahim",
+      "method": "Bank",
+      "accountId": "acc_bank_dbbl",
+      "amount": 35000,
+      "charge": 100,
+      "chargeMode": "customer",
+      "totalPayment": 35100,
+      "notes": "Partial settlement against CP-002",
+      "createdAt": "2026-11-27T12:40:00.000Z"
+    },
+    {
+      "id": "pay_004",
+      "paymentCode": "PAY-004",
+      "purchaseId": "pur_004",
+      "dateTime": "2026-11-26T15:15:00.000Z",
+      "paymentBy": "Self",
+      "payerCustomerId": "cust_salman",
+      "method": "Cash",
+      "accountId": "acc_cash_main",
+      "amount": 66350,
+      "charge": 0,
+      "chargeMode": "customer",
+      "totalPayment": 66350,
+      "notes": "Full cash payment at counter",
+      "createdAt": "2026-11-26T15:15:00.000Z"
+    },
+    {
+      "id": "pay_005",
+      "paymentCode": "PAY-005",
+      "purchaseId": "pur_005",
+      "dateTime": "2026-11-26T17:15:00.000Z",
+      "paymentBy": "Self",
+      "payerCustomerId": "cust_nadia",
+      "method": "Wallet",
+      "accountId": "acc_wallet_nagad",
+      "amount": 30000,
+      "charge": 150,
+      "chargeMode": "customer",
+      "totalPayment": 30150,
+      "notes": "Initial Nagad installment",
+      "createdAt": "2026-11-26T17:15:00.000Z"
+    }
+  ],
+  "advances": [
+    {
+      "id": "adv_001",
+      "advanceCode": "ADV-001",
+      "customerId": "cust_rahim",
+      "dateTime": "2026-11-26T11:30:00.000Z",
+      "method": "Bank",
+      "accountId": "acc_bank_city",
+      "amount": 50000,
+      "notes": "Advance deposit for upcoming USD & currency purchases",
+      "createdAt": "2026-11-26T11:30:00.000Z"
+    },
+    {
+      "id": "adv_002",
+      "advanceCode": "ADV-002",
+      "customerId": "cust_nadia",
+      "dateTime": "2026-11-27T09:00:00.000Z",
+      "method": "Wallet",
+      "accountId": "acc_wallet_bkash",
+      "amount": 25000,
+      "notes": "Pre-deposited advance via bKash",
+      "createdAt": "2026-11-27T09:00:00.000Z"
+    }
+  ],
+  "usdOrders": [
+    {
+      "id": "ord_001",
+      "orderCode": "ORD-001",
+      "orderDate": "2026-11-27",
+      "customerId": "cust_rahim",
+      "orderUsd": 1000,
+      "usdRate": 122.5,
+      "requiredSar": 3750,
+      "sarRate": 32.1,
+      "totalCostBdt": 120375,
+      "notes": "Urgent remittance USD order for Rahim",
+      "status": "Pending",
+      "createdAt": "2026-11-27T09:30:00.000Z",
+      "updatedAt": "2026-11-27T09:30:00.000Z"
+    },
+    {
+      "id": "ord_002",
+      "orderCode": "ORD-002",
+      "orderDate": "2026-11-27",
+      "customerId": "cust_salman",
+      "orderUsd": 1500,
+      "usdRate": 122.8,
+      "requiredSar": 5625,
+      "sarRate": 32.15,
+      "totalCostBdt": 180843.75,
+      "notes": "Sourcing USD via Riyadh SAR swap desk",
+      "status": "Processing",
+      "createdAt": "2026-11-27T10:15:00.000Z",
+      "updatedAt": "2026-11-27T11:05:00.000Z"
+    },
+    {
+      "id": "ord_003",
+      "orderCode": "ORD-003",
+      "orderDate": "2026-11-26",
+      "customerId": "cust_nadia",
+      "orderUsd": 800,
+      "usdRate": 122,
+      "requiredSar": 3000,
+      "sarRate": 31.9,
+      "totalCostBdt": 95700,
+      "notes": "Delivered USD to buyer after SAR conversion",
+      "status": "Completed",
+      "completionDate": "2026-11-26",
+      "completedBy": "Tariqul Islam",
+      "completionTime": "2026-11-26T16:40:00.000Z",
+      "createdAt": "2026-11-26T10:00:00.000Z",
+      "updatedAt": "2026-11-26T16:40:00.000Z"
+    },
+    {
+      "id": "ord_004",
+      "orderCode": "ORD-004",
+      "orderDate": "2026-11-26",
+      "customerId": "cust_karim",
+      "orderUsd": 500,
+      "usdRate": 121.5,
+      "requiredSar": 1875,
+      "sarRate": 32.2,
+      "totalCostBdt": 60375,
+      "notes": "Rate moved before lock-in",
+      "status": "Cancelled",
+      "cancellationDate": "2026-11-26",
+      "cancelledBy": "Buyer",
+      "cancellationReason": "Exchange rate changed",
+      "cancellationRemarks": "Buyer requested hold until next week",
+      "createdAt": "2026-11-26T12:20:00.000Z",
+      "updatedAt": "2026-11-26T14:10:00.000Z"
+    }
+  ],
+  "usdDeliveries": [
+    {
+      "id": "del_001",
+      "deliveryCode": "DEL-001",
+      "orderId": "ord_001",
+      "deliveryDate": "2026-11-27",
+      "deliveredUsd": 700,
+      "deliveredBy": "Tariqul Islam",
+      "notes": "First tranche delivered (700 USD); 300 USD remaining due",
+      "createdAt": "2026-11-27T11:00:00.000Z"
+    },
+    {
+      "id": "del_002",
+      "deliveryCode": "DEL-002",
+      "orderId": "ord_002",
+      "deliveryDate": "2026-11-27",
+      "deliveredUsd": 500,
+      "deliveredBy": "Tariqul Islam",
+      "notes": "Initial partial delivery (500 USD)",
+      "createdAt": "2026-11-27T11:05:00.000Z"
+    },
+    {
+      "id": "del_003",
+      "deliveryCode": "DEL-003",
+      "orderId": "ord_003",
+      "deliveryDate": "2026-11-26",
+      "deliveredUsd": 800,
+      "deliveredBy": "Tariqul Islam",
+      "notes": "Full 800 USD delivered",
+      "createdAt": "2026-11-26T16:40:00.000Z"
+    }
+  ],
+  "usdOrderAdjustments": [],
+  "transfers": [],
+  "expenses": [],
+  "dayCloses": [],
+  "purchaseAllocations": [],
+  "auditLogs": [
+    {
+      "id": "aud_mwzfuulh_iwrxn",
+      "timestamp": "2026-11-27T20:33:14.597Z",
+      "action": "BACKUP_RESTORED",
+      "entityType": "System",
+      "entityCode": "RESTORE",
+      "actor": "Admin Desk",
+      "summary": "Database restored (4 customers, 5 purchases, 4 USD orders)"
+    }
+  ],
+  "staffMembers": [
+    {
+      "id": "stf_001",
+      "code": "STF-001",
+      "name": "Tariqul Islam",
+      "role": "Operator",
+      "phone": "+880 1712-000111",
+      "active": true,
+      "createdAt": "2026-11-27T19:34:56.936Z"
+    },
+    {
+      "id": "stf_002",
+      "code": "STF-002",
+      "name": "Mahmudul Hasan",
+      "role": "Cashier",
+      "phone": "+880 1812-000222",
+      "active": true,
+      "createdAt": "2026-11-27T19:34:56.936Z"
+    },
+    {
+      "id": "stf_003",
+      "code": "STF-003",
+      "name": "Admin Desk",
+      "role": "Manager",
+      "phone": "",
+      "active": true,
+      "createdAt": "2026-11-27T19:34:56.936Z"
+    }
+  ],
+  "currencies": [
+    {
+      "code": "SAR",
+      "name": "Saudi Riyal",
+      "defaultRateBdt": 33.5,
+      "usdConversionRate": 3.75,
+      "active": true
+    },
+    {
+      "code": "USD",
+      "name": "US Dollar",
+      "defaultRateBdt": 121,
+      "usdConversionRate": 1,
+      "active": true
+    },
+    {
+      "code": "AED",
+      "name": "UAE Dirham",
+      "defaultRateBdt": 32.95,
+      "usdConversionRate": 3.67,
+      "active": true
+    },
+    {
+      "code": "EUR",
+      "name": "Euro",
+      "defaultRateBdt": 131.5,
+      "active": true
+    },
+    {
+      "code": "GBP",
+      "name": "British Pound",
+      "defaultRateBdt": 154,
+      "active": true
+    },
+    {
+      "code": "MYR",
+      "name": "Malaysian Ringgit",
+      "defaultRateBdt": 27.2,
+      "active": true
+    },
+    {
+      "code": "SGD",
+      "name": "Singapore Dollar",
+      "defaultRateBdt": 90.4,
+      "active": true
+    },
+    {
+      "code": "QAR",
+      "name": "Qatari Riyal",
+      "defaultRateBdt": 33.2,
+      "usdConversionRate": 3.64,
+      "active": true
+    },
+    {
+      "code": "KWD",
+      "name": "Kuwaiti Dinar",
+      "defaultRateBdt": 394,
+      "active": true
+    },
+    {
+      "code": "OMR",
+      "name": "Omani Rial",
+      "defaultRateBdt": 314,
+      "active": true
+    }
+  ],
+  "cancellationReasons": [
+    {
+      "id": "cr_001",
+      "label": "Exchange rate changed",
+      "active": true
+    },
+    {
+      "id": "cr_002",
+      "label": "Buyer requested hold / cancel",
+      "active": true
+    },
+    {
+      "id": "cr_003",
+      "label": "SAR sourcing unavailable",
+      "active": true
+    },
+    {
+      "id": "cr_004",
+      "label": "Payment delay / timeout",
+      "active": true
+    }
+  ],
+  "chargePresets": [
+    {
+      "id": "chg_001",
+      "name": "Sourcing Desk Fee",
+      "category": "purchase_charge",
+      "defaultAmountBdt": 300,
+      "active": true
+    },
+    {
+      "id": "chg_002",
+      "name": "Bank Transfer Fee",
+      "category": "payment_charge",
+      "defaultAmountBdt": 50,
+      "active": true
+    },
+    {
+      "id": "chg_003",
+      "name": "Mobile Wallet Send Fee",
+      "category": "payment_charge",
+      "defaultAmountBdt": 100,
+      "active": true
+    },
+    {
+      "id": "chg_004",
+      "name": "Desk / Courier Expense",
+      "category": "expense",
+      "defaultAmountBdt": 150,
+      "active": true
+    }
+  ],
+  "settings": {
+    "paymentChargeMode": "customer",
+    "defaultRates": {
+      "SAR": 33.5,
+      "USD": 121,
+      "AED": 32.95,
+      "EUR": 131.5,
+      "GBP": 154,
+      "MYR": 27.2,
+      "SGD": 90.4,
+      "QAR": 33.2,
+      "KWD": 394,
+      "OMR": 314
+    }
+  }
+}

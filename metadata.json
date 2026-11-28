@@ -1,0 +1,6 @@
+{
+  "name": "MudraKhata — Currency Purchase & Ledger",
+  "description": "Currency purchase workflow, multi-payment entry with per-payment charges, third-party payer tracking, customer ledger, and daily financial reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
