@@ -57,14 +57,22 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ target, onClose }) =
         `Order Date: ${o.orderDate}`,
         `Buyer: ${o.customerName} (${o.customerCode})`,
         `Order USD: $${formatNumber(o.orderUsd)} @ ${formatBdt(o.usdRate)}`,
+        `Sourcing: ${formatNumber(o.requiredSar)} ${o.effectiveSourceCurrency}`,
         `Order Value: ${formatBdt(o.orderValueBdt)}`,
         `Delivered USD: $${formatNumber(o.deliveredUsd)}`,
         `Remaining USD Due (পাওনা): $${formatNumber(o.remainingUsd)}`,
+        ...(o.directCollectedBdt > 0
+          ? [`Cash/Bank/Wallet Collected: ${formatBdt(o.directCollectedBdt)}`]
+          : []),
         ...(o.advanceAdjustedBdt > 0
           ? [`Advance Adjusted: ${formatBdt(o.advanceAdjustedBdt)}`]
           : []),
         ...(o.directSettledBdt > 0
-          ? [`Direct SAR Settled: ${formatBdt(o.directSettledBdt)}`]
+          ? [
+              `Direct ${o.effectiveSourceCurrency} Settled: ${formatBdt(
+                o.directSettledBdt,
+              )}`,
+            ]
           : []),
         `Net BDT Receivable: ${formatBdt(o.netOrderReceivableBdt)}`,
         `Status: ${o.status}`,
@@ -258,8 +266,11 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ target, onClose }) =
                             <span className="font-mono font-semibold text-slate-900">
                               {pay.paymentCode}
                             </span>{' '}
-                            · {pay.method === 'DirectBuyer' ? 'Direct Buyer' : pay.method} ·{' '}
-                            {pay.payerCustomerName}
+                            ·{' '}
+                            {pay.method === 'DirectBuyer'
+                              ? `Direct Buyer${pay.directChannel ? ` (${pay.directChannel})` : ''}`
+                              : pay.method}{' '}
+                            · {pay.payerCustomerName}
                           </span>
                           <span className="font-mono tabular-nums font-medium text-slate-900">
                             {formatBdt(pay.amount)}
@@ -317,13 +328,23 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ target, onClose }) =
                     </span>
                   </div>
                   <div className="px-3.5 py-2 flex justify-between">
+                    <span className="text-slate-600">
+                      Cash / Bank / Wallet Collected
+                    </span>
+                    <span className="font-mono tabular-nums text-emerald-700 font-medium">
+                      {formatBdt(target.order.directCollectedBdt)}
+                    </span>
+                  </div>
+                  <div className="px-3.5 py-2 flex justify-between">
                     <span className="text-slate-600">Advance Adjusted</span>
                     <span className="font-mono tabular-nums text-slate-700">
                       {formatBdt(target.order.advanceAdjustedBdt)}
                     </span>
                   </div>
                   <div className="px-3.5 py-2 flex justify-between">
-                    <span className="text-slate-600">Direct Buyer SAR Paid</span>
+                    <span className="text-slate-600">
+                      Direct Buyer ({target.order.effectiveSourceCurrency}) Paid
+                    </span>
                     <span className="font-mono tabular-nums text-teal-700">
                       {formatBdt(target.order.directSettledBdt)}
                     </span>

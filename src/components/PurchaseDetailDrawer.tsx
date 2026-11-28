@@ -352,7 +352,9 @@ export const PurchaseDetailDrawer: React.FC<PurchaseDetailDrawerProps> = ({
                         <span className="font-mono text-slate-500">{pay.paymentCode}</span>
                         <span className="text-slate-400">·</span>
                         <span>
-                          {pay.method === 'DirectBuyer' ? 'Direct Buyer' : pay.method}
+                          {pay.method === 'DirectBuyer'
+                            ? `Direct Buyer${pay.directChannel ? ` (${pay.directChannel})` : ''}`
+                            : pay.method}
                         </span>
                       </div>
                       <span className="text-slate-500">{formatDateTime(pay.dateTime)}</span>
@@ -382,7 +384,7 @@ export const PurchaseDetailDrawer: React.FC<PurchaseDetailDrawerProps> = ({
                       </div>
                       <span>
                         {pay.method === 'DirectBuyer'
-                          ? `Settlement: ${pay.accountName} (No Cash/Bank)`
+                          ? `Settlement: ${pay.accountName}${pay.directReference ? ` · Ref: ${pay.directReference}` : ''} (No Office Cash/Bank)`
                           : `Account: ${pay.accountName}`}
                       </span>
                     </div>

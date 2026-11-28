@@ -8,6 +8,7 @@ import type {
   EnrichedPayment,
   EnrichedPurchase,
   EnrichedUsdOrder,
+  EnrichedUsdOrderPayment,
   PurchaseStatus,
 } from '../types';
 
@@ -15,13 +16,6 @@ export const CURRENCIES: Array<{ code: CurrencyCode; label: string }> = [
   { code: 'SAR', label: 'SAR — Saudi Riyal' },
   { code: 'USD', label: 'USD — US Dollar' },
   { code: 'AED', label: 'AED — UAE Dirham' },
-  { code: 'EUR', label: 'EUR — Euro' },
-  { code: 'GBP', label: 'GBP — British Pound' },
-  { code: 'MYR', label: 'MYR — Malaysian Ringgit' },
-  { code: 'SGD', label: 'SGD — Singapore Dollar' },
-  { code: 'QAR', label: 'QAR — Qatari Riyal' },
-  { code: 'KWD', label: 'KWD — Kuwaiti Dinar' },
-  { code: 'OMR', label: 'OMR — Omani Rial' },
 ];
 
 export function formatBdt(amount: number): string {
@@ -69,6 +63,7 @@ export function enrichDatabaseState(db: DatabaseState): {
   advances: EnrichedCustomerAdvance[];
   accounts: EnrichedAccount[];
   usdOrders: EnrichedUsdOrder[];
+  usdOrderPayments: EnrichedUsdOrderPayment[];
   customerMap: Map<string, Customer>;
 } {
   const customerMap = new Map(db.customers.map((c) => [c.id, c]));
@@ -85,13 +80,14 @@ export function enrichDatabaseState(db: DatabaseState): {
       const linkedOrd = pay.linkedUsdOrderId
         ? usdOrderMap.get(pay.linkedUsdOrderId)
         : undefined;
+      const channelTag = pay.directChannel ? ` (${pay.directChannel})` : '';
       const accountName =
         pay.method === 'Advance'
           ? 'Customer Advance Balance'
           : pay.method === 'DirectBuyer'
             ? pay.directSettlementTarget === 'usd_order' && linkedOrd
-              ? `Direct to Seller → ${linkedOrd.orderCode}`
-              : 'Direct to Seller → Buyer Advance'
+              ? `Direct${channelTag} → ${linkedOrd.orderCode}`
+              : `Direct${channelTag} → Buyer Advance`
             : account?.name ?? 'Unknown Account';
       return {
         ...pay,
@@ -103,6 +99,20 @@ export function enrichDatabaseState(db: DatabaseState): {
         linkedUsdOrderCode: linkedOrd?.orderCode,
         currency: purchase?.currency ?? 'SAR',
         currencyAmount: purchase?.currencyAmount ?? 0,
+      };
+    })
+    .sort((a, b) => new Date(b.dateTime).getTime() - new Date(a.dateTime).getTime());
+
+  const enrichedUsdOrderPayments: EnrichedUsdOrderPayment[] = (db.usdOrderPayments ?? [])
+    .map((col) => {
+      const ord = usdOrderMap.get(col.orderId);
+      const cust = customerMap.get(col.customerId);
+      const acc = accountMap.get(col.accountId);
+      return {
+        ...col,
+        orderCode: ord?.orderCode ?? '—',
+        customerName: cust?.name ?? 'Unknown Buyer',
+        accountName: acc?.name ?? 'Unknown Account',
       };
     })
     .sort((a, b) => new Date(b.dateTime).getTime() - new Date(a.dateTime).getTime());
@@ -206,15 +216,17 @@ export function enrichDatabaseState(db: DatabaseState): {
   const expenses = db.expenses ?? [];
 
   const enrichedAccounts: EnrichedAccount[] = db.accounts.map((acc) => {
-    const accPayments = enrichedPayments.filter((p) => p.accountId === acc.id);
-    const totalInflowPrincipal = accPayments.reduce((s, p) => s + p.amount, 0);
+    const accPurchasePayments = enrichedPayments.filter((p) => p.accountId === acc.id);
+    const accUsdCollections = enrichedUsdOrderPayments.filter((c) => c.accountId === acc.id);
+    const totalUsdOrderCollections = accUsdCollections.reduce((s, c) => s + c.amountBdt, 0);
+    const totalPurchaseOutflow = accPurchasePayments.reduce((s, p) => s + p.amount, 0);
     const totalAdvanceDeposits = enrichedAdvances
       .filter((a) => a.accountId === acc.id)
       .reduce((s, a) => s + a.amount, 0);
-    const totalCustomerChargeCollected = accPayments
+    const totalCustomerChargeCollected = accPurchasePayments
       .filter((p) => p.chargeMode === 'customer')
       .reduce((s, p) => s + p.charge, 0);
-    const totalCompanyExpenseCharge = accPayments
+    const totalCompanyExpenseCharge = accPurchasePayments
       .filter((p) => p.chargeMode === 'company_expense')
       .reduce((s, p) => s + p.charge, 0);
     const totalTransfersIn = transfers
@@ -227,19 +239,24 @@ export function enrichDatabaseState(db: DatabaseState): {
       .filter((e) => e.accountId === acc.id)
       .reduce((s, e) => s + e.amount, 0);
 
+    // Real FX trading cashflow:
+    // + USD Buyer payments (USD Order collections + Buyer Advance deposits) + Transfers In
+    // - Currency Supplier payouts (Purchase outflows) - Company charges - Transfers Out - Office Expenses
     const currentBalance =
       acc.openingBalance +
-      totalInflowPrincipal +
+      totalUsdOrderCollections +
       totalAdvanceDeposits +
-      totalCustomerChargeCollected +
       totalTransfersIn -
+      totalPurchaseOutflow -
       totalCompanyExpenseCharge -
       totalTransfersOut -
       totalExpensesOut;
 
     return {
       ...acc,
-      totalInflowPrincipal,
+      totalInflowPrincipal: totalUsdOrderCollections,
+      totalUsdOrderCollections,
+      totalPurchaseOutflow,
       totalAdvanceDeposits,
       totalCustomerChargeCollected,
       totalCompanyExpenseCharge,
@@ -247,7 +264,7 @@ export function enrichDatabaseState(db: DatabaseState): {
       totalTransfersOut,
       totalExpensesOut,
       currentBalance,
-      transactionCount: accPayments.length,
+      transactionCount: accPurchasePayments.length + accUsdCollections.length,
     };
   });
 
@@ -288,12 +305,21 @@ export function enrichDatabaseState(db: DatabaseState): {
         .sort((a, b) => new Date(a.dateTime).getTime() - new Date(b.dateTime).getTime());
       const directSettledBdt = directSettlements.reduce((s, p) => s + p.amount, 0);
 
+      const orderPayments = enrichedUsdOrderPayments
+        .filter((c) => c.orderId === ord.id)
+        .slice()
+        .sort((a, b) => new Date(a.dateTime).getTime() - new Date(b.dateTime).getTime());
+      const directCollectedBdt = orderPayments.reduce((s, c) => s + c.amountBdt, 0);
+
       const netOrderReceivableBdt =
         ord.status === 'Cancelled'
           ? 0
           : Math.max(
               0,
-              Math.round((orderValueBdt - advanceAdjustedBdt - directSettledBdt) * 100) / 100,
+              Math.round(
+                (orderValueBdt - advanceAdjustedBdt - directSettledBdt - directCollectedBdt) *
+                  100,
+              ) / 100,
             );
 
       const directLinkedPurchases = enrichedPurchases
@@ -321,9 +347,13 @@ export function enrichDatabaseState(db: DatabaseState): {
           };
         });
 
+      const effectiveSourceCurrency = ord.sourceCurrency || 'SAR';
       const linkedPurchases = [...directLinkedPurchases, ...splitAllocatedPurchases];
       const actualSourcedSar = linkedPurchases
         .filter((p) => p.currency === 'SAR')
+        .reduce((s, p) => s + p.currencyAmount, 0);
+      const actualSourcedSourceAmount = linkedPurchases
+        .filter((p) => p.currency === effectiveSourceCurrency)
         .reduce((s, p) => s + p.currencyAmount, 0);
       const actualSourcedCostBdt = linkedPurchases.reduce((s, p) => s + p.totalBdt, 0);
 
@@ -331,6 +361,7 @@ export function enrichDatabaseState(db: DatabaseState): {
         ...ord,
         customerName: buyer?.name ?? 'Unknown Buyer',
         customerCode: buyer?.code ?? '—',
+        effectiveSourceCurrency,
         orderValueBdt,
         estimatedProfitBdt,
         deliveries,
@@ -340,9 +371,12 @@ export function enrichDatabaseState(db: DatabaseState): {
         advanceAdjustedBdt,
         directSettlements,
         directSettledBdt,
+        orderPayments,
+        directCollectedBdt,
         netOrderReceivableBdt,
         linkedPurchases,
         actualSourcedSar,
+        actualSourcedSourceAmount,
         actualSourcedCostBdt,
       };
     })
@@ -354,6 +388,7 @@ export function enrichDatabaseState(db: DatabaseState): {
     advances: enrichedAdvances,
     accounts: enrichedAccounts,
     usdOrders: enrichedUsdOrders,
+    usdOrderPayments: enrichedUsdOrderPayments,
     customerMap,
   };
 }
@@ -447,6 +482,8 @@ export interface CustomerSummary {
   totalUsdOrdered: number;
   totalUsdDelivered: number;
   totalUsdDue: number;
+  totalUsdOrderCollectedBdt: number;
+  totalUsdOrderReceivableBdt: number;
 }
 
 export function getCustomerSummary(
@@ -521,6 +558,14 @@ export function getCustomerSummary(
   const totalUsdOrdered = ownUsdOrders.reduce((s, o) => s + o.orderUsd, 0);
   const totalUsdDelivered = ownUsdOrders.reduce((s, o) => s + o.deliveredUsd, 0);
   const totalUsdDue = ownUsdOrders.reduce((s, o) => s + o.remainingUsd, 0);
+  const totalUsdOrderCollectedBdt = ownUsdOrders.reduce(
+    (s, o) => s + o.directCollectedBdt + o.directSettledBdt + o.advanceAdjustedBdt,
+    0,
+  );
+  const totalUsdOrderReceivableBdt = ownUsdOrders.reduce(
+    (s, o) => s + o.netOrderReceivableBdt,
+    0,
+  );
 
   return {
     customer,
@@ -545,5 +590,7 @@ export function getCustomerSummary(
     totalUsdOrdered,
     totalUsdDelivered,
     totalUsdDue,
+    totalUsdOrderCollectedBdt,
+    totalUsdOrderReceivableBdt,
   };
 }

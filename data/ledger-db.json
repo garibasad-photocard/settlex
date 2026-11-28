@@ -33,7 +33,7 @@
       "name": "নাদিয়া (Nadia)",
       "phone": "+880 1614-998877",
       "address": "Banani, Dhaka",
-      "notes": "EUR & GBP client",
+      "notes": "SAR & AED client",
       "createdAt": "2026-11-26T11:15:00.000Z"
     }
   ],
@@ -141,13 +141,13 @@
       "txCode": "CP-005",
       "dateTime": "2026-11-26T16:15:00.000Z",
       "customerId": "cust_nadia",
-      "currency": "EUR",
-      "exchangeRate": 131.5,
-      "currencyAmount": 400,
-      "currencyValueBdt": 52600,
-      "purchaseCharge": 350,
+      "currency": "AED",
+      "exchangeRate": 32.95,
+      "currencyAmount": 1600,
+      "currencyValueBdt": 52720,
+      "purchaseCharge": 230,
       "totalBdt": 52950,
-      "notes": "EUR travel allocation",
+      "notes": "AED trade batch",
       "createdAt": "2026-11-26T16:15:00.000Z"
     }
   ],
@@ -359,6 +359,7 @@
     }
   ],
   "usdOrderAdjustments": [],
+  "usdOrderPayments": [],
   "transfers": [],
   "expenses": [],
   "dayCloses": [],
@@ -424,49 +425,6 @@
       "defaultRateBdt": 32.95,
       "usdConversionRate": 3.67,
       "active": true
-    },
-    {
-      "code": "EUR",
-      "name": "Euro",
-      "defaultRateBdt": 131.5,
-      "active": true
-    },
-    {
-      "code": "GBP",
-      "name": "British Pound",
-      "defaultRateBdt": 154,
-      "active": true
-    },
-    {
-      "code": "MYR",
-      "name": "Malaysian Ringgit",
-      "defaultRateBdt": 27.2,
-      "active": true
-    },
-    {
-      "code": "SGD",
-      "name": "Singapore Dollar",
-      "defaultRateBdt": 90.4,
-      "active": true
-    },
-    {
-      "code": "QAR",
-      "name": "Qatari Riyal",
-      "defaultRateBdt": 33.2,
-      "usdConversionRate": 3.64,
-      "active": true
-    },
-    {
-      "code": "KWD",
-      "name": "Kuwaiti Dinar",
-      "defaultRateBdt": 394,
-      "active": true
-    },
-    {
-      "code": "OMR",
-      "name": "Omani Rial",
-      "defaultRateBdt": 314,
-      "active": true
     }
   ],
   "cancellationReasons": [
@@ -526,14 +484,7 @@
     "defaultRates": {
       "SAR": 33.5,
       "USD": 121,
-      "AED": 32.95,
-      "EUR": 131.5,
-      "GBP": 154,
-      "MYR": 27.2,
-      "SGD": 90.4,
-      "QAR": 33.2,
-      "KWD": 394,
-      "OMR": 314
+      "AED": 32.95
     }
   }
 }

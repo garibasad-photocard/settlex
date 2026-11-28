@@ -4,6 +4,9 @@ export type DirectSettlementTarget = 'usd_order' | 'advance';
 export type PaymentBy = 'Self' | 'Other Customer';
 export type PurchaseStatus = 'Paid' | 'Partial' | 'Due';
 export type PaymentChargeMode = 'customer' | 'company_expense';
+export type PartyType = 'Supplier' | 'UsdBuyer' | 'Both';
+export type DeskRole = 'owner' | 'currency_desk' | 'usd_desk' | 'payment_desk';
+export type ExpectedPaymentPlan = 'Cash' | 'Bank' | 'Wallet' | 'DirectBuyer' | 'Mixed';
 
 export type CurrencyCode = string;
 
@@ -20,6 +23,7 @@ export interface StaffMember {
   code: string;
   name: string;
   role: string;
+  deskRole?: DeskRole;
   phone: string;
   active: boolean;
   createdAt: string;
@@ -45,6 +49,7 @@ export interface Customer {
   id: string;
   code: string;
   name: string;
+  partyType?: PartyType;
   phone: string;
   address: string;
   notes: string;
@@ -73,6 +78,7 @@ export interface Purchase {
   totalBdt: number;
   linkedUsdOrderId?: string;
   notes: string;
+  createdBy?: string;
   createdAt: string;
 }
 
@@ -87,11 +93,14 @@ export interface Payment {
   accountId: string;
   directSettlementTarget?: DirectSettlementTarget;
   linkedUsdOrderId?: string;
+  directChannel?: AccountMethod;
+  directReference?: string;
   amount: number;
   charge: number;
   chargeMode: PaymentChargeMode;
   totalPayment: number;
   notes: string;
+  createdBy?: string;
   createdAt: string;
 }
 
@@ -104,6 +113,7 @@ export interface CustomerAdvance {
   accountId: string;
   amount: number;
   notes: string;
+  createdBy?: string;
   createdAt: string;
 }
 
@@ -122,9 +132,11 @@ export interface UsdOrder {
   customerId: string;
   orderUsd: number;
   usdRate: number;
+  sourceCurrency?: CurrencyCode;
   requiredSar: number;
   sarRate: number;
   totalCostBdt: number;
+  expectedPaymentPlan?: ExpectedPaymentPlan;
   notes: string;
   status: UsdOrderStatus;
   completionDate?: string;
@@ -134,6 +146,7 @@ export interface UsdOrder {
   cancelledBy?: CancelledBy;
   cancellationReason?: string;
   cancellationRemarks?: string;
+  createdBy?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -160,9 +173,31 @@ export interface UsdOrderAdvanceAdjustment {
   createdAt: string;
 }
 
+export interface UsdOrderPayment {
+  id: string;
+  collectionCode: string;
+  orderId: string;
+  customerId: string;
+  dateTime: string;
+  method: AccountMethod;
+  accountId: string;
+  amountBdt: number;
+  charge: number;
+  notes: string;
+  createdBy?: string;
+  createdAt: string;
+}
+
+export interface EnrichedUsdOrderPayment extends UsdOrderPayment {
+  orderCode: string;
+  customerName: string;
+  accountName: string;
+}
+
 export interface EnrichedUsdOrder extends UsdOrder {
   customerName: string;
   customerCode: string;
+  effectiveSourceCurrency: CurrencyCode;
   orderValueBdt: number;
   estimatedProfitBdt: number;
   deliveries: UsdDelivery[];
@@ -172,6 +207,8 @@ export interface EnrichedUsdOrder extends UsdOrder {
   advanceAdjustedBdt: number;
   directSettlements: EnrichedPayment[];
   directSettledBdt: number;
+  orderPayments: EnrichedUsdOrderPayment[];
+  directCollectedBdt: number;
   netOrderReceivableBdt: number;
   linkedPurchases: Array<{
     id: string;
@@ -182,6 +219,7 @@ export interface EnrichedUsdOrder extends UsdOrder {
     totalBdt: number;
   }>;
   actualSourcedSar: number;
+  actualSourcedSourceAmount: number;
   actualSourcedCostBdt: number;
 }
 
@@ -273,6 +311,7 @@ export interface DatabaseState {
   usdOrders: UsdOrder[];
   usdDeliveries: UsdDelivery[];
   usdOrderAdjustments: UsdOrderAdvanceAdjustment[];
+  usdOrderPayments: UsdOrderPayment[];
   transfers: AccountTransfer[];
   expenses: OfficeExpense[];
   dayCloses: DayCloseRecord[];
@@ -326,6 +365,8 @@ export interface EnrichedCustomerAdvance extends CustomerAdvance {
 
 export interface EnrichedAccount extends PaymentAccount {
   totalInflowPrincipal: number;
+  totalUsdOrderCollections: number;
+  totalPurchaseOutflow: number;
   totalAdvanceDeposits: number;
   totalCustomerChargeCollected: number;
   totalCompanyExpenseCharge: number;

@@ -8,6 +8,7 @@ import type {
   EnrichedPurchase,
   EnrichedUsdOrder,
   MasterCurrency,
+  PartyType,
   PaymentAccount,
   PurchaseStatus,
 } from '../types';
@@ -26,10 +27,13 @@ interface CurrencyPurchaseViewProps {
   customerAdvanceBalances: Record<string, number>;
   showNewForm: boolean;
   preselectedCustomerId?: string;
+  selectedCurrencyFilter?: 'ALL' | CurrencyCode;
+  onSelectCurrencyFilter?: (currency: 'ALL' | CurrencyCode) => void;
   onOpenNewForm: () => void;
   onCloseNewForm: () => void;
   onCreateCustomer: (payload: {
     name: string;
+    partyType?: PartyType;
     phone: string;
     address: string;
     notes: string;
@@ -61,6 +65,8 @@ export const CurrencyPurchaseView: React.FC<CurrencyPurchaseViewProps> = ({
   customerAdvanceBalances,
   showNewForm,
   preselectedCustomerId,
+  selectedCurrencyFilter,
+  onSelectCurrencyFilter,
   onOpenNewForm,
   onCloseNewForm,
   onCreateCustomer,
@@ -69,28 +75,63 @@ export const CurrencyPurchaseView: React.FC<CurrencyPurchaseViewProps> = ({
   onAddPayment,
   onOpenCustomerLedger,
 }) => {
+  const [internalCurrencyFilter, setInternalCurrencyFilter] = useState<'ALL' | CurrencyCode>('ALL');
+  const activeCurrencyFilter = selectedCurrencyFilter ?? internalCurrencyFilter;
+  const setCurrencyFilter = (curr: 'ALL' | CurrencyCode) => {
+    if (onSelectCurrencyFilter) onSelectCurrencyFilter(curr);
+    else setInternalCurrencyFilter(curr);
+  };
+
   const [statusFilter, setStatusFilter] = useState<'All' | PurchaseStatus>('All');
   const [search, setSearch] = useState('');
 
+  const currencyTabs = useMemo(() => {
+    const codeMap = new Map<string, string>();
+    for (const c of currencies ?? []) {
+      if (c.active && c.code !== 'USD') {
+        codeMap.set(c.code, c.name);
+      }
+    }
+    for (const p of purchases) {
+      if (p.currency !== 'USD' && !codeMap.has(p.currency)) {
+        codeMap.set(p.currency, p.currency);
+      }
+    }
+    return Array.from(codeMap.entries()).map(([code, name]) => ({
+      code,
+      name,
+      count: purchases.filter((p) => p.currency === code).length,
+    }));
+  }, [currencies, purchases]);
+
+  const currencyScopedPurchases = useMemo(() => {
+    if (activeCurrencyFilter === 'ALL') return purchases;
+    return purchases.filter((p) => p.currency === activeCurrencyFilter);
+  }, [purchases, activeCurrencyFilter]);
+
   const summary = useMemo(() => {
-    const totalPurchaseBdt = purchases.reduce((s, p) => s + p.totalBdt, 0);
-    const totalPaidBdt = purchases.reduce((s, p) => s + p.paidPrincipalBdt, 0);
-    const totalPaymentChargeBdt = purchases.reduce(
+    const totalForeignQty = currencyScopedPurchases.reduce((s, p) => s + p.currencyAmount, 0);
+    const totalPurchaseBdt = currencyScopedPurchases.reduce((s, p) => s + p.totalBdt, 0);
+    const totalPaidBdt = currencyScopedPurchases.reduce((s, p) => s + p.paidPrincipalBdt, 0);
+    const totalPaymentChargeBdt = currencyScopedPurchases.reduce(
       (s, p) => s + p.totalPaymentChargeBdt,
       0,
     );
-    const totalDueBdt = purchases.reduce((s, p) => s + p.dueBdt, 0);
+    const totalDueBdt = currencyScopedPurchases.reduce((s, p) => s + p.dueBdt, 0);
+    const avgRateBdt = totalForeignQty > 0 ? totalPurchaseBdt / totalForeignQty : 0;
     return {
+      totalForeignQty,
+      avgRateBdt,
       totalPurchaseBdt,
       totalPaidBdt,
       totalPaymentChargeBdt,
       totalDueBdt,
     };
-  }, [purchases]);
+  }, [currencyScopedPurchases]);
 
   const filteredPurchases = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return purchases.filter((p) => {
+    return currencyScopedPurchases.filter((p) => {
       if (statusFilter !== 'All' && p.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -100,19 +141,71 @@ export const CurrencyPurchaseView: React.FC<CurrencyPurchaseViewProps> = ({
         p.customerCode.toLowerCase().includes(q)
       );
     });
-  }, [purchases, statusFilter, search]);
+  }, [currencyScopedPurchases, statusFilter, search]);
 
   return (
     <div className="space-y-6">
+      {/* Per-Currency Switcher Bar */}
+      <div className="bg-white border border-slate-200 rounded-xl px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setCurrencyFilter('ALL')}
+            className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+              activeCurrencyFilter === 'ALL'
+                ? 'bg-white text-slate-900 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            All Currencies ({purchases.length})
+          </button>
+          {currencyTabs.map((tab) => (
+            <button
+              key={tab.code}
+              type="button"
+              onClick={() => setCurrencyFilter(tab.code)}
+              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                activeCurrencyFilter === tab.code
+                  ? 'bg-teal-700 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {tab.code} ({tab.count})
+            </button>
+          ))}
+        </div>
+
+        {!showNewForm && (
+          <button
+            type="button"
+            onClick={onOpenNewForm}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg whitespace-nowrap shrink-0"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            {activeCurrencyFilter === 'ALL'
+              ? 'New Purchase'
+              : `New ${activeCurrencyFilter} Purchase`}
+          </button>
+        )}
+      </div>
+
       {/* KPI Summary Row */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500">Total Currency Purchases</div>
+          <div className="text-xs text-slate-500">
+            {activeCurrencyFilter === 'ALL'
+              ? 'Total Currency Purchases'
+              : `Total ${activeCurrencyFilter} Purchased`}
+          </div>
           <div className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-            {formatBdt(summary.totalPurchaseBdt)}
+            {activeCurrencyFilter === 'ALL'
+              ? formatBdt(summary.totalPurchaseBdt)
+              : `${formatNumber(summary.totalForeignQty)} ${activeCurrencyFilter}`}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            {purchases.length} total transactions
+            {activeCurrencyFilter === 'ALL'
+              ? `${currencyScopedPurchases.length} total transactions`
+              : `${formatBdt(summary.totalPurchaseBdt)} · Avg ${formatBdt(summary.avgRateBdt)}`}
           </div>
         </div>
 
@@ -140,7 +233,7 @@ export const CurrencyPurchaseView: React.FC<CurrencyPurchaseViewProps> = ({
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500">Total Outstanding Due</div>
+          <div className="text-xs text-slate-500">Supplier Payable Due</div>
           <div
             className={`text-xl font-bold font-mono tabular-nums mt-1 ${
               summary.totalDueBdt > 0.01 ? 'text-red-700' : 'text-emerald-700'
@@ -149,7 +242,7 @@ export const CurrencyPurchaseView: React.FC<CurrencyPurchaseViewProps> = ({
             {formatBdt(summary.totalDueBdt)}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            {purchases.filter((p) => p.dueBdt > 0.01).length} open transactions
+            {currencyScopedPurchases.filter((p) => p.dueBdt > 0.01).length} open transactions
           </div>
         </div>
       </div>
@@ -165,6 +258,9 @@ export const CurrencyPurchaseView: React.FC<CurrencyPurchaseViewProps> = ({
           chargePresets={chargePresets}
           customerAdvanceBalances={customerAdvanceBalances}
           preselectedCustomerId={preselectedCustomerId}
+          lockedCurrency={
+            activeCurrencyFilter !== 'ALL' ? activeCurrencyFilter : undefined
+          }
           onCreateCustomer={onCreateCustomer}
           onSubmitPurchase={onSubmitPurchase}
           onCancel={onCloseNewForm}
@@ -176,10 +272,12 @@ export const CurrencyPurchaseView: React.FC<CurrencyPurchaseViewProps> = ({
         <div className="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-base font-semibold text-slate-900">
-              Currency Purchase Transactions ({filteredPurchases.length})
+              {activeCurrencyFilter === 'ALL'
+                ? `Currency Purchase Transactions (${filteredPurchases.length})`
+                : `${activeCurrencyFilter} Purchase Entries (${filteredPurchases.length})`}
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Click any transaction to view split payments, charges, and third-party payer details
+              Click any transaction to view split payments, charges, and Direct Buyer settlements
             </p>
           </div>
 
@@ -190,7 +288,7 @@ export const CurrencyPurchaseView: React.FC<CurrencyPurchaseViewProps> = ({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search ID, customer, currency..."
+                placeholder="Search ID, supplier, currency..."
                 className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
               />
             </div>
@@ -219,7 +317,9 @@ export const CurrencyPurchaseView: React.FC<CurrencyPurchaseViewProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg whitespace-nowrap shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
-                New Purchase
+                {activeCurrencyFilter === 'ALL'
+                  ? 'New Purchase'
+                  : `New ${activeCurrencyFilter}`}
               </button>
             )}
           </div>
@@ -237,7 +337,7 @@ export const CurrencyPurchaseView: React.FC<CurrencyPurchaseViewProps> = ({
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg"
               >
                 <Plus className="w-3.5 h-3.5" />
-                Record Currency Purchase
+                Record {activeCurrencyFilter === 'ALL' ? 'Currency' : activeCurrencyFilter} Purchase
               </button>
             )}
           </div>
@@ -248,7 +348,7 @@ export const CurrencyPurchaseView: React.FC<CurrencyPurchaseViewProps> = ({
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-600">
                   <th className="py-2.5 px-4 font-semibold">Tx ID</th>
                   <th className="py-2.5 px-4 font-semibold">Date &amp; Time</th>
-                  <th className="py-2.5 px-4 font-semibold">Buyer</th>
+                  <th className="py-2.5 px-4 font-semibold">Supplier / Party</th>
                   <th className="py-2.5 px-4 font-semibold">Currency &amp; Rate</th>
                   <th className="py-2.5 px-4 font-semibold text-right">Amount</th>
                   <th className="py-2.5 px-4 font-semibold text-right">Pur. Charge</th>

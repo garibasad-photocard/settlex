@@ -12,9 +12,12 @@ import type {
   DatabaseState,
   DayCloseAccountSnapshot,
   DayCloseRecord,
+  DeskRole,
   DirectSettlementTarget,
+  ExpectedPaymentPlan,
   MasterCurrency,
   OfficeExpense,
+  PartyType,
   Payment,
   PaymentAccount,
   PaymentBy,
@@ -25,13 +28,24 @@ import type {
   UsdDelivery,
   UsdOrder,
   UsdOrderAdvanceAdjustment,
+  UsdOrderPayment,
   UsdOrderStatus,
 } from '../types';
 
+let activeStaffActor = 'Admin Desk (Owner)';
+
+export function setActiveStaffActor(name: string): void {
+  activeStaffActor = name.trim() || 'Admin Desk (Owner)';
+}
+
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json' },
     ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      'x-staff-actor': activeStaffActor,
+      ...(options?.headers ?? {}),
+    },
   });
   const data = (await res.json()) as T & { error?: string };
   if (!res.ok) {
@@ -50,6 +64,7 @@ export function resetDemoData(): Promise<DatabaseState> {
 
 export function createCustomer(payload: {
   name: string;
+  partyType?: PartyType;
   phone: string;
   address: string;
   notes: string;
@@ -64,6 +79,7 @@ export function updateCustomer(
   id: string,
   payload: {
     name: string;
+    partyType?: PartyType;
     phone: string;
     address: string;
     notes: string;
@@ -94,6 +110,8 @@ export interface PurchasePaymentDraft {
   accountId: string;
   directSettlementTarget?: DirectSettlementTarget;
   linkedUsdOrderId?: string;
+  directChannel?: AccountMethod;
+  directReference?: string;
   amount: number;
   charge: number;
   notes?: string;
@@ -125,6 +143,8 @@ export function createPayment(payload: {
   accountId: string;
   directSettlementTarget?: DirectSettlementTarget;
   linkedUsdOrderId?: string;
+  directChannel?: AccountMethod;
+  directReference?: string;
   amount: number;
   charge: number;
   notes?: string;
@@ -153,9 +173,11 @@ export function createUsdOrder(payload: {
   customerId: string;
   orderUsd: number;
   usdRate: number;
+  sourceCurrency?: CurrencyCode;
   requiredSar: number;
   sarRate: number;
   totalCostBdt: number;
+  expectedPaymentPlan?: ExpectedPaymentPlan;
   notes?: string;
   status?: UsdOrderStatus;
 }): Promise<{ order: UsdOrder; state: DatabaseState }> {
@@ -172,9 +194,11 @@ export function updateUsdOrder(
     customerId: string;
     orderUsd: number;
     usdRate: number;
+    sourceCurrency?: CurrencyCode;
     requiredSar: number;
     sarRate: number;
     totalCostBdt: number;
+    expectedPaymentPlan?: ExpectedPaymentPlan;
     notes?: string;
   },
 ): Promise<{ order: UsdOrder; state: DatabaseState }> {
@@ -230,6 +254,22 @@ export function adjustUsdOrderAdvance(
   });
 }
 
+export function collectUsdOrderPayment(
+  orderId: string,
+  payload: {
+    dateTime?: string;
+    accountId: string;
+    amountBdt: number;
+    charge?: number;
+    notes?: string;
+  },
+): Promise<{ orderPayment: UsdOrderPayment; state: DatabaseState }> {
+  return request(`/api/usd-orders/${orderId}/payments`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export function updateSettings(
   payload: Partial<AppSettings>,
 ): Promise<{ settings: AppSettings; state: DatabaseState }> {
@@ -257,6 +297,7 @@ export function updateAccount(
 export function createStaffMember(payload: {
   name: string;
   role: string;
+  deskRole?: DeskRole;
   phone?: string;
 }): Promise<{ staff: StaffMember; state: DatabaseState }> {
   return request('/api/master/staff', {
@@ -267,7 +308,7 @@ export function createStaffMember(payload: {
 
 export function updateStaffMember(
   id: string,
-  payload: Partial<Pick<StaffMember, 'name' | 'role' | 'phone' | 'active'>>,
+  payload: Partial<Pick<StaffMember, 'name' | 'role' | 'deskRole' | 'phone' | 'active'>>,
 ): Promise<{ staff: StaffMember; state: DatabaseState }> {
   return request(`/api/master/staff/${id}`, {
     method: 'PATCH',

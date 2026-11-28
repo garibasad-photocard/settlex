@@ -28,6 +28,7 @@ interface CustomerLedgerViewProps {
   onStartNewPurchaseForCustomer: (customerId: string) => void;
   onOpenAdvanceModal: (customerId: string) => void;
   onDeliverUsd: (order: EnrichedUsdOrder) => void;
+  onCollectUsdPayment?: (order: EnrichedUsdOrder) => void;
   onViewUsdOrder: (order: EnrichedUsdOrder) => void;
   onOpenDueReceipt?: (customer: Customer, summary: CustomerSummary) => void;
 }
@@ -45,6 +46,7 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
   onStartNewPurchaseForCustomer,
   onOpenAdvanceModal,
   onDeliverUsd,
+  onCollectUsdPayment,
   onViewUsdOrder,
   onOpenDueReceipt,
 }) => {
@@ -537,8 +539,10 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                         </span>
                       </td>
                       <td className="py-3 px-4 text-slate-700">
-                        {pay.method === 'DirectBuyer' ? 'Direct Buyer' : pay.method} ·{' '}
-                        {pay.accountName}
+                        {pay.method === 'DirectBuyer'
+                          ? `Direct Buyer${pay.directChannel ? ` (${pay.directChannel})` : ''}`
+                          : pay.method}{' '}
+                        · {pay.accountName}
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700 font-medium">
                         {formatBdt(pay.amount)}
@@ -612,8 +616,10 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                         {pay.purchaseTxCode} ({formatNumber(pay.currencyAmount)} {pay.currency})
                       </td>
                       <td className="py-3 px-4 text-slate-700">
-                        {pay.method === 'DirectBuyer' ? 'Direct Buyer' : pay.method} ·{' '}
-                        {pay.accountName}
+                        {pay.method === 'DirectBuyer'
+                          ? `Direct Buyer${pay.directChannel ? ` (${pay.directChannel})` : ''}`
+                          : pay.method}{' '}
+                        · {pay.accountName}
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums font-medium text-slate-900">
                         {formatBdt(pay.amount)}
@@ -663,7 +669,7 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                     <th className="py-2.5 px-4 font-semibold text-right">Delivered USD</th>
                     <th className="py-2.5 px-4 font-semibold text-right">Due USD (পাওনা)</th>
                     <th className="py-2.5 px-4 font-semibold text-right">Advance Adj.</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Direct SAR Pay</th>
+                    <th className="py-2.5 px-4 font-semibold text-right">Collected / Direct</th>
                     <th className="py-2.5 px-4 font-semibold text-right">Net Due (BDT)</th>
                     <th className="py-2.5 px-4 font-semibold">Status</th>
                     <th className="py-2.5 px-4 font-semibold text-right">Action</th>
@@ -699,7 +705,13 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                         {formatBdt(ord.advanceAdjustedBdt)}
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums text-teal-700">
-                        {formatBdt(ord.directSettledBdt)}
+                        <div>{formatBdt(ord.directCollectedBdt + ord.directSettledBdt)}</div>
+                        {ord.directCollectedBdt > 0 && ord.directSettledBdt > 0 && (
+                          <div className="text-[10px] text-slate-500">
+                            Off {formatBdt(ord.directCollectedBdt)} · Dir{' '}
+                            {formatBdt(ord.directSettledBdt)}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums font-medium text-slate-900">
                         {formatBdt(ord.netOrderReceivableBdt)}
@@ -720,26 +732,39 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                         </span>
                       </td>
                       <td
-                        className="py-3 px-4 text-right"
+                        className="py-3 px-4 text-right whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {ord.status !== 'Cancelled' && ord.remainingUsd > 0.01 ? (
-                          <button
-                            type="button"
-                            onClick={() => onDeliverUsd(ord)}
-                            className="text-xs font-semibold text-teal-700 hover:underline whitespace-nowrap"
-                          >
-                            + Deliver
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onViewUsdOrder(ord)}
-                            className="text-xs text-slate-500 hover:text-slate-900"
-                          >
-                            View
-                          </button>
-                        )}
+                        <div className="inline-flex items-center gap-2">
+                          {ord.status !== 'Cancelled' &&
+                            ord.netOrderReceivableBdt > 0.01 &&
+                            onCollectUsdPayment && (
+                              <button
+                                type="button"
+                                onClick={() => onCollectUsdPayment(ord)}
+                                className="text-xs font-semibold text-emerald-700 hover:underline whitespace-nowrap"
+                              >
+                                + Collect
+                              </button>
+                            )}
+                          {ord.status !== 'Cancelled' && ord.remainingUsd > 0.01 ? (
+                            <button
+                              type="button"
+                              onClick={() => onDeliverUsd(ord)}
+                              className="text-xs font-semibold text-teal-700 hover:underline whitespace-nowrap"
+                            >
+                              + Deliver
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => onViewUsdOrder(ord)}
+                              className="text-xs text-slate-500 hover:text-slate-900"
+                            >
+                              View
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -759,7 +784,7 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
               <p className="text-xs text-slate-500 mt-0.5">
                 Deposited {formatBdt(activeSummary.totalAdvanceDepositedBdt)}
                 {activeSummary.totalDirectSettledToAdvanceBdt > 0
-                  ? ` · Direct SAR Pay Credit ${formatBdt(activeSummary.totalDirectSettledToAdvanceBdt)}`
+                  ? ` · Direct Pay Credit ${formatBdt(activeSummary.totalDirectSettledToAdvanceBdt)}`
                   : ''}{' '}
                 · Used{' '}
                 {formatBdt(
@@ -830,7 +855,7 @@ export const CustomerLedgerView: React.FC<CustomerLedgerViewProps> = ({
                         {formatDateTime(pay.dateTime)}
                       </td>
                       <td className="py-3 px-4 font-semibold text-teal-700">
-                        Direct SAR Pay Credit
+                        Direct Pay Credit{pay.directChannel ? ` (${pay.directChannel})` : ''}
                       </td>
                       <td className="py-3 px-4 font-mono text-slate-700">
                         {pay.purchaseTxCode} ({pay.buyerCustomerName})

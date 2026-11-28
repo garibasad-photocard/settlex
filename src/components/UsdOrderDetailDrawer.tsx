@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pencil, Printer, RefreshCw, Send, X } from 'lucide-react';
+import { Banknote, Pencil, Printer, RefreshCw, Send, X } from 'lucide-react';
 import type { EnrichedUsdOrder, UsdOrderStatus } from '../types';
 import { formatBdt, formatDateTime, formatNumber } from '../lib/ledger';
 
@@ -10,6 +10,7 @@ interface UsdOrderDetailDrawerProps {
   onEdit: (order: EnrichedUsdOrder) => void;
   onChangeStatus: (order: EnrichedUsdOrder) => void;
   onDeliverUsd: (order: EnrichedUsdOrder) => void;
+  onCollectPayment?: (order: EnrichedUsdOrder) => void;
   onAdjustAdvance: (
     orderId: string,
     payload: { amountBdt: number; notes?: string },
@@ -39,6 +40,7 @@ export const UsdOrderDetailDrawer: React.FC<UsdOrderDetailDrawerProps> = ({
   onEdit,
   onChangeStatus,
   onDeliverUsd,
+  onCollectPayment,
   onAdjustAdvance,
   onOpenCustomerLedger,
   onOpenReceipt,
@@ -132,6 +134,18 @@ export const UsdOrderDetailDrawer: React.FC<UsdOrderDetailDrawerProps> = ({
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {order.status !== 'Cancelled' &&
+                order.netOrderReceivableBdt > 0.01 &&
+                onCollectPayment && (
+                  <button
+                    type="button"
+                    onClick={() => onCollectPayment(order)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
+                  >
+                    <Banknote className="w-3.5 h-3.5" />
+                    Collect Payment
+                  </button>
+                )}
               {order.status !== 'Cancelled' && order.remainingUsd > 0.01 && (
                 <button
                   type="button"
@@ -248,17 +262,28 @@ export const UsdOrderDetailDrawer: React.FC<UsdOrderDetailDrawerProps> = ({
                     </span>
                   </p>
                 </div>
-                {buyerAvailableAdvanceBdt > 0.01 &&
-                  order.netOrderReceivableBdt > 0.01 &&
-                  !showAdvanceBox && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {order.netOrderReceivableBdt > 0.01 && onCollectPayment && (
                     <button
                       type="button"
-                      onClick={openAdvanceAdjust}
-                      className="px-3 py-1.5 text-xs font-semibold text-teal-700 border border-teal-200 hover:bg-teal-50 rounded-lg whitespace-nowrap"
+                      onClick={() => onCollectPayment(order)}
+                      className="px-3 py-1.5 text-xs font-semibold text-emerald-700 border border-emerald-200 hover:bg-emerald-50 rounded-lg whitespace-nowrap"
                     >
-                      Adjust from Advance
+                      + Collect Cash / Bank / Wallet
                     </button>
                   )}
+                  {buyerAvailableAdvanceBdt > 0.01 &&
+                    order.netOrderReceivableBdt > 0.01 &&
+                    !showAdvanceBox && (
+                      <button
+                        type="button"
+                        onClick={openAdvanceAdjust}
+                        className="px-3 py-1.5 text-xs font-semibold text-teal-700 border border-teal-200 hover:bg-teal-50 rounded-lg whitespace-nowrap"
+                      >
+                        Adjust from Advance
+                      </button>
+                    )}
+                </div>
               </div>
 
               {showAdvanceBox && (
@@ -325,6 +350,14 @@ export const UsdOrderDetailDrawer: React.FC<UsdOrderDetailDrawerProps> = ({
                   </span>
                 </div>
                 <div className="px-4 py-2.5 flex items-center justify-between">
+                  <span className="text-slate-600">
+                    Cash / Bank / Wallet Collected (অফিস একাউন্টে গ্রহণ)
+                  </span>
+                  <span className="font-mono tabular-nums font-medium text-emerald-700">
+                    {formatBdt(order.directCollectedBdt)}
+                  </span>
+                </div>
+                <div className="px-4 py-2.5 flex items-center justify-between">
                   <span className="text-slate-600">Advance Adjusted</span>
                   <span className="font-mono tabular-nums font-medium text-emerald-700">
                     {formatBdt(order.advanceAdjustedBdt)}
@@ -332,7 +365,7 @@ export const UsdOrderDetailDrawer: React.FC<UsdOrderDetailDrawerProps> = ({
                 </div>
                 <div className="px-4 py-2.5 flex items-center justify-between">
                   <span className="text-slate-600">
-                    Direct SAR Payments by Buyer (সেলারকে সরাসরি পরিশোধ)
+                    Direct {order.effectiveSourceCurrency} Payments by Buyer (সেলারকে সরাসরি পরিশোধ)
                   </span>
                   <span className="font-mono tabular-nums font-medium text-teal-700">
                     {formatBdt(order.directSettledBdt)}
@@ -346,8 +379,43 @@ export const UsdOrderDetailDrawer: React.FC<UsdOrderDetailDrawerProps> = ({
                 </div>
               </div>
 
+              {order.orderPayments.length > 0 && (
+                <div className="border border-slate-200 rounded-lg divide-y divide-slate-200 text-xs">
+                  <div className="px-4 py-2 bg-slate-50 font-semibold text-slate-700">
+                    Office Account Collections ({order.orderPayments.length})
+                  </div>
+                  {order.orderPayments.map((cp) => (
+                    <div
+                      key={cp.id}
+                      className="px-4 py-2.5 flex items-center justify-between gap-4"
+                    >
+                      <div>
+                        <span className="font-mono font-semibold text-slate-900">
+                          {cp.collectionCode}
+                        </span>
+                        <span className="text-slate-400"> · </span>
+                        <span className="text-slate-700">
+                          {cp.method} · {cp.accountName}
+                        </span>
+                        <span className="text-slate-400"> · </span>
+                        <span className="text-slate-500">{formatDateTime(cp.dateTime)}</span>
+                        {cp.notes && (
+                          <div className="text-slate-500 mt-0.5">{cp.notes}</div>
+                        )}
+                      </div>
+                      <span className="font-mono tabular-nums font-semibold text-emerald-700 shrink-0">
+                        +{formatBdt(cp.amountBdt)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               {order.directSettlements.length > 0 && (
                 <div className="border border-slate-200 rounded-lg divide-y divide-slate-200 text-xs">
+                  <div className="px-4 py-2 bg-slate-50 font-semibold text-slate-700">
+                    Direct Buyer → Currency Supplier Settlements ({order.directSettlements.length})
+                  </div>
                   {order.directSettlements.map((pay) => (
                     <div
                       key={pay.id}
@@ -359,14 +427,15 @@ export const UsdOrderDetailDrawer: React.FC<UsdOrderDetailDrawerProps> = ({
                         </span>
                         <span className="text-slate-400"> · </span>
                         <span className="text-slate-600">
-                          From Pur Tx{' '}
+                          Pur Tx{' '}
                           <span className="font-mono font-medium text-slate-800">
                             {pay.purchaseTxCode}
                           </span>
                         </span>
                         <span className="text-slate-400"> · </span>
                         <span className="text-slate-600">
-                          Seller: {pay.buyerCustomerName}
+                          Supplier: {pay.buyerCustomerName}
+                          {pay.directChannel ? ` (${pay.directChannel})` : ''}
                         </span>
                         {pay.notes && (
                           <div className="text-slate-500 mt-0.5">{pay.notes}</div>
@@ -431,20 +500,36 @@ export const UsdOrderDetailDrawer: React.FC<UsdOrderDetailDrawerProps> = ({
             </div>
           </section>
 
-          {/* 2. SAR & Cost Information */}
+          {/* 2. Sourcing & Cost Information */}
           <section className="space-y-3">
             <h4 className="text-sm font-semibold text-slate-900">
-              2. SAR &amp; Cost Information
+              2. {order.effectiveSourceCurrency} Sourcing &amp; Cost Information
             </h4>
             <div className="border border-slate-200 rounded-lg divide-y divide-slate-200 text-sm">
               <div className="px-4 py-2.5 flex items-center justify-between">
-                <span className="text-slate-600">Required SAR</span>
-                <span className="font-mono tabular-nums font-medium text-slate-900">
-                  {formatNumber(order.requiredSar)} SAR
+                <span className="text-slate-600">Sourcing Currency</span>
+                <span className="font-mono font-semibold text-slate-900">
+                  {order.effectiveSourceCurrency}
                 </span>
               </div>
               <div className="px-4 py-2.5 flex items-center justify-between">
-                <span className="text-slate-600">SAR Rate (BDT)</span>
+                <span className="text-slate-600">Expected Payment Plan</span>
+                <span className="font-medium text-slate-900">
+                  {order.expectedPaymentPlan || 'Bank'}
+                </span>
+              </div>
+              <div className="px-4 py-2.5 flex items-center justify-between">
+                <span className="text-slate-600">
+                  Required {order.effectiveSourceCurrency}
+                </span>
+                <span className="font-mono tabular-nums font-medium text-slate-900">
+                  {formatNumber(order.requiredSar)} {order.effectiveSourceCurrency}
+                </span>
+              </div>
+              <div className="px-4 py-2.5 flex items-center justify-between">
+                <span className="text-slate-600">
+                  {order.effectiveSourceCurrency} Rate (BDT)
+                </span>
                 <span className="font-mono tabular-nums text-slate-900">
                   {formatBdt(order.sarRate)}
                 </span>
@@ -471,12 +556,12 @@ export const UsdOrderDetailDrawer: React.FC<UsdOrderDetailDrawerProps> = ({
               <div className="space-y-2 pt-2">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-slate-800">
-                    Linked SAR Sourcing Purchases ({order.linkedPurchases.length})
+                    Linked {order.effectiveSourceCurrency} Sourcing Purchases ({order.linkedPurchases.length})
                   </span>
                   <span className="font-mono tabular-nums text-slate-600">
                     Actual Sourced:{' '}
                     <span className="font-semibold text-slate-900">
-                      {formatNumber(order.actualSourcedSar)} SAR
+                      {formatNumber(order.actualSourcedSourceAmount)} {order.effectiveSourceCurrency}
                     </span>{' '}
                     ({formatBdt(order.actualSourcedCostBdt)} vs Est.{' '}
                     {formatBdt(order.totalCostBdt)})

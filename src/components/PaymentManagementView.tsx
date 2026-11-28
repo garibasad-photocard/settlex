@@ -1,21 +1,26 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, Wallet } from 'lucide-react';
+import { Banknote, Plus, Search, Wallet } from 'lucide-react';
 import type {
   AccountMethod,
   EnrichedAccount,
   EnrichedCustomerAdvance,
   EnrichedPayment,
   EnrichedPurchase,
+  EnrichedUsdOrder,
+  EnrichedUsdOrderPayment,
   PaymentMethod,
 } from '../types';
-import { formatBdt, formatDateTime } from '../lib/ledger';
+import { formatBdt, formatDateTime, formatNumber } from '../lib/ledger';
 
 interface PaymentManagementViewProps {
   accounts: EnrichedAccount[];
   purchases: EnrichedPurchase[];
   payments: EnrichedPayment[];
   advances: EnrichedCustomerAdvance[];
+  usdOrders: EnrichedUsdOrder[];
+  usdOrderPayments?: EnrichedUsdOrderPayment[];
   onAddPayment: (purchase: EnrichedPurchase) => void;
+  onCollectUsdPayment: (order: EnrichedUsdOrder) => void;
   onViewPurchase: (purchase: EnrichedPurchase) => void;
   onOpenAdvanceModal: () => void;
   onCreateAccount: (payload: {
@@ -31,7 +36,10 @@ export const PaymentManagementView: React.FC<PaymentManagementViewProps> = ({
   purchases,
   payments,
   advances,
+  usdOrders,
+  usdOrderPayments = [],
   onAddPayment,
+  onCollectUsdPayment,
   onViewPurchase,
   onOpenAdvanceModal,
   onCreateAccount,
@@ -51,6 +59,14 @@ export const PaymentManagementView: React.FC<PaymentManagementViewProps> = ({
   const duePurchases = useMemo(
     () => purchases.filter((p) => p.dueBdt > 0.01),
     [purchases],
+  );
+
+  const openUsdReceivables = useMemo(
+    () =>
+      usdOrders.filter(
+        (o) => o.status !== 'Cancelled' && o.netOrderReceivableBdt > 0.01,
+      ),
+    [usdOrders],
   );
 
   const filteredPayments = useMemo(() => {
@@ -200,9 +216,10 @@ export const PaymentManagementView: React.FC<PaymentManagementViewProps> = ({
                 <th className="py-2.5 px-4 font-semibold">Method</th>
                 <th className="py-2.5 px-4 font-semibold">Account No.</th>
                 <th className="py-2.5 px-4 font-semibold text-right">Opening</th>
-                <th className="py-2.5 px-4 font-semibold text-right">Purchase Inflow</th>
-                <th className="py-2.5 px-4 font-semibold text-right">Advance Deposits</th>
-                <th className="py-2.5 px-4 font-semibold text-right">Charges Collected</th>
+                <th className="py-2.5 px-4 font-semibold text-right">USD Inflow (+)</th>
+                <th className="py-2.5 px-4 font-semibold text-right">Advance Dep. (+)</th>
+                <th className="py-2.5 px-4 font-semibold text-right">Supplier Outflow (-)</th>
+                <th className="py-2.5 px-4 font-semibold text-right">Expenses / Charges (-)</th>
                 <th className="py-2.5 px-4 font-semibold text-right">Current Balance</th>
               </tr>
             </thead>
@@ -218,13 +235,16 @@ export const PaymentManagementView: React.FC<PaymentManagementViewProps> = ({
                     {formatBdt(acc.openingBalance)}
                   </td>
                   <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700">
-                    {formatBdt(acc.totalInflowPrincipal)}
+                    {formatBdt(acc.totalUsdOrderCollections)}
                   </td>
                   <td className="py-3 px-4 text-right font-mono tabular-nums text-sky-700">
                     {formatBdt(acc.totalAdvanceDeposits)}
                   </td>
-                  <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-600">
-                    {formatBdt(acc.totalCustomerChargeCollected)}
+                  <td className="py-3 px-4 text-right font-mono tabular-nums text-amber-700">
+                    {formatBdt(acc.totalPurchaseOutflow)}
+                  </td>
+                  <td className="py-3 px-4 text-right font-mono tabular-nums text-red-700">
+                    {formatBdt(acc.totalExpensesOut + acc.totalCompanyExpenseCharge)}
                   </td>
                   <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-slate-900">
                     {formatBdt(acc.currentBalance)}
@@ -235,6 +255,143 @@ export const PaymentManagementView: React.FC<PaymentManagementViewProps> = ({
           </table>
         </div>
       </section>
+
+      {/* USD Order Receivables Queue (ডলার অর্ডারের পেমেন্ট কালেকশন) */}
+      <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">
+              USD Order Receivables (ডলার অর্ডারের বকেয়া কালেকশন)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              ডলার বায়ারদের কাছ থেকে Cash, Bank বা Wallet একাউন্টে পেমেন্ট গ্রহণ করুন (সরাসরি একাউন্ট ব্যালেন্সে যোগ হবে)
+            </p>
+          </div>
+          <span className="text-xs font-mono tabular-nums text-slate-500">
+            {openUsdReceivables.length} pending
+          </span>
+        </div>
+
+        {openUsdReceivables.length === 0 ? (
+          <div className="p-6 text-center text-sm text-slate-500">
+            All active USD orders are fully collected or settled.
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-600">
+                  <th className="py-2.5 px-4 font-semibold">Order ID</th>
+                  <th className="py-2.5 px-4 font-semibold">USD Buyer</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Order USD</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Order Value</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Collected / Settled</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Net Receivable</th>
+                  <th className="py-2.5 px-4 font-semibold">Plan</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {openUsdReceivables.map((ord) => (
+                  <tr key={ord.id} className="hover:bg-slate-50">
+                    <td className="py-3 px-4 font-mono font-semibold text-slate-900">
+                      {ord.orderCode}
+                    </td>
+                    <td className="py-3 px-4 font-medium text-slate-900">
+                      {ord.customerName}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
+                      ${formatNumber(ord.orderUsd)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-900">
+                      {formatBdt(ord.orderValueBdt)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700">
+                      {formatBdt(
+                        ord.directCollectedBdt +
+                          ord.advanceAdjustedBdt +
+                          ord.directSettledBdt,
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-amber-700">
+                      {formatBdt(ord.netOrderReceivableBdt)}
+                    </td>
+                    <td className="py-3 px-4 text-slate-600">
+                      {ord.expectedPaymentPlan || 'Bank'}
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => onCollectUsdPayment(ord)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg whitespace-nowrap"
+                      >
+                        <Banknote className="w-3.5 h-3.5" />
+                        Collect Cash / Bank / Wallet
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* USD Order Collection History */}
+      {usdOrderPayments.length > 0 && (
+        <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+          <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                USD Order Collections ({usdOrderPayments.length})
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                ডলার বায়ারদের থেকে অফিস একাউন্টে গৃহীত পেমেন্ট তালিকা
+              </p>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-600">
+                  <th className="py-2.5 px-4 font-semibold">Collection ID</th>
+                  <th className="py-2.5 px-4 font-semibold">Date &amp; Time</th>
+                  <th className="py-2.5 px-4 font-semibold">Order ID</th>
+                  <th className="py-2.5 px-4 font-semibold">USD Buyer</th>
+                  <th className="py-2.5 px-4 font-semibold">Account</th>
+                  <th className="py-2.5 px-4 font-semibold">Notes</th>
+                  <th className="py-2.5 px-4 font-semibold text-right">Amount BDT</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {usdOrderPayments.map((cp) => (
+                  <tr key={cp.id} className="hover:bg-slate-50">
+                    <td className="py-3 px-4 font-mono font-semibold text-slate-900">
+                      {cp.collectionCode}
+                    </td>
+                    <td className="py-3 px-4 text-slate-500 whitespace-nowrap">
+                      {formatDateTime(cp.dateTime)}
+                    </td>
+                    <td className="py-3 px-4 font-mono font-semibold text-teal-700">
+                      {cp.orderCode}
+                    </td>
+                    <td className="py-3 px-4 font-medium text-slate-900">
+                      {cp.customerName}
+                    </td>
+                    <td className="py-3 px-4 text-slate-700">
+                      {cp.method} · {cp.accountName}
+                    </td>
+                    <td className="py-3 px-4 text-slate-500">{cp.notes || '—'}</td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-emerald-700">
+                      +{formatBdt(cp.amountBdt)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       {/* Customer Advance Deposits (অ্যাডভান্স জমা) */}
       <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
@@ -328,7 +485,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewProps> = ({
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-600">
                   <th className="py-2.5 px-4 font-semibold">Transaction</th>
-                  <th className="py-2.5 px-4 font-semibold">Buyer</th>
+                  <th className="py-2.5 px-4 font-semibold">Supplier / Party</th>
                   <th className="py-2.5 px-4 font-semibold">Currency</th>
                   <th className="py-2.5 px-4 font-semibold text-right">Total BDT</th>
                   <th className="py-2.5 px-4 font-semibold text-right">Paid</th>
@@ -458,7 +615,7 @@ export const PaymentManagementView: React.FC<PaymentManagementViewProps> = ({
                 <th className="py-2.5 px-4 font-semibold">Payment ID</th>
                 <th className="py-2.5 px-4 font-semibold">Date &amp; Time</th>
                 <th className="py-2.5 px-4 font-semibold">Purchase Tx</th>
-                <th className="py-2.5 px-4 font-semibold">Buyer</th>
+                <th className="py-2.5 px-4 font-semibold">Supplier</th>
                 <th className="py-2.5 px-4 font-semibold">Payer</th>
                 <th className="py-2.5 px-4 font-semibold">Method / Account</th>
                 <th className="py-2.5 px-4 font-semibold text-right">Amount</th>
@@ -486,7 +643,10 @@ export const PaymentManagementView: React.FC<PaymentManagementViewProps> = ({
                     )}
                   </td>
                   <td className="py-3 px-4 text-slate-700">
-                    {pay.method === 'DirectBuyer' ? 'Direct Buyer' : pay.method} · {pay.accountName}
+                    {pay.method === 'DirectBuyer'
+                      ? `Direct Buyer${pay.directChannel ? ` (${pay.directChannel})` : ''}`
+                      : pay.method}{' '}
+                    · {pay.accountName}
                   </td>
                   <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700 font-medium">
                     {formatBdt(pay.amount)}

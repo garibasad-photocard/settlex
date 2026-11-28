@@ -6,6 +6,7 @@ import type {
   EnrichedPayment,
   EnrichedPurchase,
   EnrichedUsdOrder,
+  PartyType,
 } from '../types';
 import { formatBdt, formatNumber, getCustomerSummary } from '../lib/ledger';
 
@@ -17,6 +18,7 @@ interface CustomersViewProps {
   usdOrders: EnrichedUsdOrder[];
   onCreateCustomer: (payload: {
     name: string;
+    partyType?: PartyType;
     phone: string;
     address: string;
     notes: string;
@@ -25,6 +27,7 @@ interface CustomersViewProps {
     id: string,
     payload: {
       name: string;
+      partyType?: PartyType;
       phone: string;
       address: string;
       notes: string;
@@ -48,9 +51,11 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   onOpenAdvanceModal,
 }) => {
   const [search, setSearch] = useState('');
+  const [partyFilter, setPartyFilter] = useState<'All' | PartyType>('All');
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
+  const [partyType, setPartyType] = useState<PartyType>('Both');
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [notes, setNotes] = useState('');
@@ -61,19 +66,23 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     const q = search.trim().toLowerCase();
     return customers
       .map((c) => getCustomerSummary(c, purchases, payments, advances, usdOrders))
-      .filter(
-        (s) =>
-          !q ||
+      .filter((s) => {
+        const pt = s.customer.partyType ?? 'Both';
+        if (partyFilter !== 'All' && pt !== partyFilter) return false;
+        if (!q) return true;
+        return (
           s.customer.name.toLowerCase().includes(q) ||
           s.customer.code.toLowerCase().includes(q) ||
           s.customer.phone.toLowerCase().includes(q) ||
-          s.customer.address.toLowerCase().includes(q),
-      );
-  }, [customers, purchases, payments, advances, usdOrders, search]);
+          s.customer.address.toLowerCase().includes(q)
+        );
+      });
+  }, [customers, purchases, payments, advances, usdOrders, search, partyFilter]);
 
   const startCreate = () => {
     setEditingId(null);
     setName('');
+    setPartyType('Both');
     setPhone('');
     setAddress('');
     setNotes('');
@@ -84,6 +93,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
   const startEdit = (c: Customer) => {
     setEditingId(c.id);
     setName(c.name);
+    setPartyType(c.partyType ?? 'Both');
     setPhone(c.phone);
     setAddress(c.address);
     setNotes(c.notes);
@@ -101,9 +111,9 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
     setSaving(true);
     try {
       if (editingId) {
-        await onUpdateCustomer(editingId, { name, phone, address, notes });
+        await onUpdateCustomer(editingId, { name, partyType, phone, address, notes });
       } else {
-        await onCreateCustomer({ name, phone, address, notes });
+        await onCreateCustomer({ name, partyType, phone, address, notes });
       }
       setShowForm(false);
       setEditingId(null);
@@ -127,7 +137,31 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              {(
+                [
+                  { id: 'All', label: 'All' },
+                  { id: 'Supplier', label: 'Suppliers' },
+                  { id: 'UsdBuyer', label: 'USD Buyers' },
+                  { id: 'Both', label: 'Both' },
+                ] as const
+              ).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setPartyFilter(t.id)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                    partyFilter === t.id
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -145,7 +179,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg whitespace-nowrap shrink-0"
             >
               <UserPlus className="w-3.5 h-3.5" />
-              {showForm ? 'Close Form' : 'New Customer'}
+              {showForm ? 'Close Form' : 'New Party'}
             </button>
           </div>
         </div>
@@ -163,7 +197,7 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                 {error}
               </div>
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Full Name *
@@ -175,6 +209,20 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                   placeholder="e.g. রহিম (Rahim)"
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Party Type
+                </label>
+                <select
+                  value={partyType}
+                  onChange={(e) => setPartyType(e.target.value as PartyType)}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                >
+                  <option value="Both">Both (Supplier &amp; Buyer)</option>
+                  <option value="Supplier">Currency Supplier</option>
+                  <option value="UsdBuyer">USD Buyer</option>
+                </select>
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -237,24 +285,34 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-600">
                 <th className="py-2.5 px-4 font-semibold">Code</th>
-                <th className="py-2.5 px-4 font-semibold">Customer Name</th>
+                <th className="py-2.5 px-4 font-semibold">Party Name</th>
+                <th className="py-2.5 px-4 font-semibold">Type</th>
                 <th className="py-2.5 px-4 font-semibold">Phone / Address</th>
                 <th className="py-2.5 px-4 font-semibold text-right">Purchases</th>
                 <th className="py-2.5 px-4 font-semibold text-right">Total BDT</th>
-                <th className="py-2.5 px-4 font-semibold text-right">Due Balance</th>
+                <th className="py-2.5 px-4 font-semibold text-right">Supplier Due</th>
                 <th className="py-2.5 px-4 font-semibold text-right">Advance (BDT)</th>
-                <th className="py-2.5 px-4 font-semibold text-right">USD Due</th>
+                <th className="py-2.5 px-4 font-semibold text-right">USD / Recv. Due</th>
                 <th className="py-2.5 px-4 font-semibold text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {summaries.map((sum) => (
+              {summaries.map((sum) => {
+                const pType = sum.customer.partyType ?? 'Both';
+                return (
                 <tr key={sum.customer.id} className="hover:bg-slate-50">
                   <td className="py-3 px-4 font-mono text-slate-600">
                     {sum.customer.code}
                   </td>
                   <td className="py-3 px-4 font-semibold text-slate-900">
                     {sum.customer.name}
+                  </td>
+                  <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
+                    {pType === 'UsdBuyer'
+                      ? 'USD Buyer'
+                      : pType === 'Supplier'
+                        ? 'Supplier'
+                        : 'Both'}
                   </td>
                   <td className="py-3 px-4 text-slate-600">
                     {sum.customer.phone || '—'}
@@ -280,12 +338,19 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                   >
                     {formatBdt(sum.availableAdvanceBdt)}
                   </td>
-                  <td
-                    className={`py-3 px-4 text-right font-mono tabular-nums font-semibold ${
-                      sum.totalUsdDue > 0.01 ? 'text-amber-700' : 'text-slate-400'
-                    }`}
-                  >
-                    ${formatNumber(sum.totalUsdDue)}
+                  <td className="py-3 px-4 text-right font-mono tabular-nums">
+                    <div
+                      className={`font-semibold ${
+                        sum.totalUsdDue > 0.01 ? 'text-amber-700' : 'text-slate-400'
+                      }`}
+                    >
+                      ${formatNumber(sum.totalUsdDue)}
+                    </div>
+                    {sum.totalUsdOrderReceivableBdt > 0.01 && (
+                      <div className="text-[11px] text-slate-500">
+                        Recv {formatBdt(sum.totalUsdOrderReceivableBdt)}
+                      </div>
+                    )}
                   </td>
                   <td className="py-3 px-4 text-right">
                     <div className="inline-flex items-center gap-2">
@@ -325,8 +390,9 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                       </button>
                     </div>
                   </td>
-                </tr>
-              ))}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>

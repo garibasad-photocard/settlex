@@ -21,9 +21,11 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
+  RefreshCw,
   Settings,
   TrendingUp,
   UserCheck,
+  UserCog,
   Users,
   Vault,
   Wallet,
@@ -40,10 +42,13 @@ import type {
   CurrencyCode,
   Customer,
   DatabaseState,
+  DeskRole,
   DirectSettlementTarget,
   EnrichedPurchase,
   EnrichedUsdOrder,
+  ExpectedPaymentPlan,
   MasterCurrency,
+  PartyType,
   PaymentBy,
   PaymentMethod,
   StaffMember,
@@ -51,6 +56,7 @@ import type {
 } from './types';
 import {
   adjustUsdOrderAdvance,
+  collectUsdOrderPayment,
   createAccount,
   createCancellationReason,
   createChargePreset,
@@ -71,6 +77,7 @@ import {
   fetchState,
   resetDemoData,
   restoreBackupData,
+  setActiveStaffActor,
   updateAccount,
   updateCancellationReason,
   updateChargePreset,
@@ -102,6 +109,7 @@ import { UsdOrderForm } from './components/UsdOrderForm';
 import { UsdOrderDetailDrawer } from './components/UsdOrderDetailDrawer';
 import { UsdOrderStatusModal } from './components/UsdOrderStatusModal';
 import { UsdOrderDeliveryModal } from './components/UsdOrderDeliveryModal';
+import { UsdOrderPaymentModal } from './components/UsdOrderPaymentModal';
 import { AdvanceDepositModal } from './components/AdvanceDepositModal';
 
 type ModuleTab =
@@ -293,6 +301,48 @@ const NAV_ITEMS: NavItem[] = [
   },
 ];
 
+const DESK_ROLE_LABELS: Record<DeskRole, string> = {
+  owner: 'Owner (All)',
+  currency_desk: 'Currency Desk',
+  usd_desk: 'USD Desk',
+  payment_desk: 'Payment Desk',
+};
+
+const ROLE_ALLOWED_TABS: Record<DeskRole, ModuleTab[]> = {
+  owner: [],
+  currency_desk: ['purchases', 'treasury-vault', 'ledger', 'customers'],
+  usd_desk: [
+    'usd-dashboard',
+    'usd-entry',
+    'usd-all',
+    'usd-pending',
+    'usd-processing',
+    'usd-completed',
+    'usd-cancelled',
+    'treasury-vault',
+    'customers',
+  ],
+  payment_desk: [
+    'payments',
+    'ledger',
+    'treasury-dayclose',
+    'treasury-expenses',
+    'reports-balances',
+    'reports-operations',
+  ],
+};
+
+function isTabAllowedForRole(tab: ModuleTab, role: DeskRole): boolean {
+  if (role === 'owner') return true;
+  return ROLE_ALLOWED_TABS[role].includes(tab);
+}
+
+function getDefaultTabForRole(role: DeskRole): ModuleTab {
+  if (role === 'usd_desk') return 'usd-dashboard';
+  if (role === 'payment_desk') return 'payments';
+  return 'purchases';
+}
+
 function getNextOrderCode(orders: EnrichedUsdOrder[]): string {
   let maxNum = 0;
   for (const ord of orders) {
@@ -308,9 +358,19 @@ function getNextOrderCode(orders: EnrichedUsdOrder[]): string {
 export default function App() {
   const [db, setDb] = useState<DatabaseState | null>(null);
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<ModuleTab>('purchases');
+  const [selectedCurrencyFilter, setSelectedCurrencyFilter] = useState<'ALL' | CurrencyCode>('ALL');
+  const [activeStaffId, setActiveStaffId] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('mudrakhata_active_staff_id') || '';
+    } catch {
+      return '';
+    }
+  });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -349,6 +409,7 @@ export default function App() {
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [statusModalOrderId, setStatusModalOrderId] = useState<string | null>(null);
   const [deliveryModalOrderId, setDeliveryModalOrderId] = useState<string | null>(null);
+  const [collectModalOrderId, setCollectModalOrderId] = useState<string | null>(null);
   const [advanceModalOpen, setAdvanceModalOpen] = useState(false);
   const [advanceModalCustomerId, setAdvanceModalCustomerId] = useState<string | undefined>(
     undefined,
@@ -362,6 +423,13 @@ export default function App() {
       const data = await fetchState();
       setDb(data);
       setLedgerCustomerId((prev) => prev || data.customers[0]?.id || '');
+      setLastSyncedAt(
+        new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load workspace data.');
     } finally {
@@ -369,9 +437,68 @@ export default function App() {
     }
   }, []);
 
+  const refreshSilent = useCallback(async () => {
+    setSyncing(true);
+    try {
+      const data = await fetchState();
+      setDb(data);
+      setLastSyncedAt(
+        new Date().toLocaleTimeString([], {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+      );
+    } catch {
+      // ignore transient polling failure
+    } finally {
+      setSyncing(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadState();
   }, [loadState]);
+
+  useEffect(() => {
+    if (!db || error) return;
+    const interval = window.setInterval(() => {
+      void refreshSilent();
+    }, 15000);
+    return () => window.clearInterval(interval);
+  }, [db, error, refreshSilent]);
+
+  const activeStaffMembers = useMemo(
+    () => (db?.staffMembers ?? []).filter((s) => s.active),
+    [db],
+  );
+
+  const activeStaff = useMemo(() => {
+    if (activeStaffMembers.length === 0) return null;
+    return (
+      activeStaffMembers.find((s) => s.id === activeStaffId) ??
+      activeStaffMembers.find((s) => s.deskRole === 'owner') ??
+      activeStaffMembers[0]
+    );
+  }, [activeStaffMembers, activeStaffId]);
+
+  const activeDeskRole: DeskRole = activeStaff?.deskRole ?? 'owner';
+
+  useEffect(() => {
+    if (!activeStaff) return;
+    setActiveStaffActor(activeStaff.name);
+    try {
+      window.localStorage.setItem('mudrakhata_active_staff_id', activeStaff.id);
+    } catch {
+      // ignore storage errors
+    }
+  }, [activeStaff]);
+
+  useEffect(() => {
+    if (!isTabAllowedForRole(activeTab, activeDeskRole)) {
+      setActiveTab(getDefaultTabForRole(activeDeskRole));
+    }
+  }, [activeTab, activeDeskRole]);
 
   const enriched = useMemo(() => {
     if (!db) return null;
@@ -423,8 +550,14 @@ export default function App() {
     return enriched.usdOrders.find((o) => o.id === deliveryModalOrderId) ?? null;
   }, [enriched, deliveryModalOrderId]);
 
+  const collectModalOrder = useMemo(() => {
+    if (!enriched || !collectModalOrderId) return null;
+    return enriched.usdOrders.find((o) => o.id === collectModalOrderId) ?? null;
+  }, [enriched, collectModalOrderId]);
+
   const handleCreateCustomer = async (payload: {
     name: string;
+    partyType?: PartyType;
     phone: string;
     address: string;
     notes: string;
@@ -438,6 +571,7 @@ export default function App() {
     id: string,
     payload: {
       name: string;
+      partyType?: PartyType;
       phone: string;
       address: string;
       notes: string;
@@ -494,6 +628,7 @@ export default function App() {
   const handleCreateStaffMember = async (payload: {
     name: string;
     role: string;
+    deskRole?: DeskRole;
     phone?: string;
   }) => {
     const res = await createStaffMember(payload);
@@ -502,7 +637,7 @@ export default function App() {
 
   const handleUpdateStaffMember = async (
     id: string,
-    payload: Partial<Pick<StaffMember, 'name' | 'role' | 'phone' | 'active'>>,
+    payload: Partial<Pick<StaffMember, 'name' | 'role' | 'deskRole' | 'phone' | 'active'>>,
   ) => {
     const res = await updateStaffMember(id, payload);
     setDb(res.state);
@@ -564,6 +699,8 @@ export default function App() {
     accountId: string;
     directSettlementTarget?: DirectSettlementTarget;
     linkedUsdOrderId?: string;
+    directChannel?: AccountMethod;
+    directReference?: string;
     amount: number;
     charge: number;
     notes?: string;
@@ -587,6 +724,7 @@ export default function App() {
     setEditingOrderId(null);
     setStatusModalOrderId(null);
     setDeliveryModalOrderId(null);
+    setCollectModalOrderId(null);
     setAdvanceModalOpen(false);
     setAdvanceModalCustomerId(undefined);
   };
@@ -596,9 +734,11 @@ export default function App() {
     customerId: string;
     orderUsd: number;
     usdRate: number;
+    sourceCurrency?: CurrencyCode;
     requiredSar: number;
     sarRate: number;
     totalCostBdt: number;
+    expectedPaymentPlan?: ExpectedPaymentPlan;
     notes?: string;
     status?: UsdOrderStatus;
   }) => {
@@ -613,9 +753,11 @@ export default function App() {
     customerId: string;
     orderUsd: number;
     usdRate: number;
+    sourceCurrency?: CurrencyCode;
     requiredSar: number;
     sarRate: number;
     totalCostBdt: number;
+    expectedPaymentPlan?: ExpectedPaymentPlan;
     notes?: string;
   }) => {
     if (!editingOrderId) return;
@@ -661,6 +803,20 @@ export default function App() {
     },
   ) => {
     const res = await adjustUsdOrderAdvance(orderId, payload);
+    setDb(res.state);
+  };
+
+  const handleCollectUsdPayment = async (
+    orderId: string,
+    payload: {
+      dateTime?: string;
+      accountId: string;
+      amountBdt: number;
+      charge?: number;
+      notes?: string;
+    },
+  ) => {
+    const res = await collectUsdOrderPayment(orderId, payload);
     setDb(res.state);
   };
 
@@ -763,11 +919,25 @@ export default function App() {
   };
 
   const activeNav = NAV_ITEMS.find((item) => item.id === activeTab)!;
-  const purchaseNavItems = NAV_ITEMS.filter((i) => i.group === 'purchase');
-  const usdNavItems = NAV_ITEMS.filter((i) => i.group === 'usd');
-  const treasuryNavItems = NAV_ITEMS.filter((i) => i.group === 'treasury');
-  const reportsNavItems = NAV_ITEMS.filter((i) => i.group === 'reports');
-  const masterNavItems = NAV_ITEMS.filter((i) => i.group === 'master');
+  const purchaseNavItems = NAV_ITEMS.filter(
+    (i) => i.group === 'purchase' && isTabAllowedForRole(i.id, activeDeskRole),
+  );
+  const usdNavItems = NAV_ITEMS.filter(
+    (i) => i.group === 'usd' && isTabAllowedForRole(i.id, activeDeskRole),
+  );
+  const treasuryNavItems = NAV_ITEMS.filter(
+    (i) => i.group === 'treasury' && isTabAllowedForRole(i.id, activeDeskRole),
+  );
+  const reportsNavItems = NAV_ITEMS.filter(
+    (i) => i.group === 'reports' && isTabAllowedForRole(i.id, activeDeskRole),
+  );
+  const masterNavItems = NAV_ITEMS.filter(
+    (i) => i.group === 'master' && isTabAllowedForRole(i.id, activeDeskRole),
+  );
+  const activePurchaseCurrencies = useMemo(
+    () => (db?.currencies ?? []).filter((c) => c.active && c.code !== 'USD'),
+    [db],
+  );
   const isUsdTab = activeNav.group === 'usd';
   const groupBreadcrumbLabel =
     activeNav.group === 'usd'
@@ -859,250 +1029,301 @@ export default function App() {
         </div>
 
         <nav className={`flex-1 overflow-y-auto ${sidebarCollapsed ? 'p-2.5 space-y-3' : 'p-4 space-y-5'}`}>
-          <div className="space-y-1">
-            {!sidebarCollapsed && (
-              <button
-                type="button"
-                onClick={() => setPurchaseGroupOpen((v) => !v)}
-                className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700 transition-colors"
-              >
-                <span>Currency Purchase (ক্রয়)</span>
-                {purchaseGroupOpen ? (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronRight className="w-3.5 h-3.5" />
-                )}
-              </button>
-            )}
-            {(sidebarCollapsed || purchaseGroupOpen) &&
-              purchaseNavItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    title={sidebarCollapsed ? `${item.label} (${item.sublabel})` : undefined}
-                    onClick={() => setActiveTab(item.id)}
-                    className={`w-full flex items-center rounded-lg transition-colors ${
-                      sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2 text-left'
-                    } ${
-                      isActive
-                        ? 'bg-teal-50 text-teal-800'
-                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                    }`}
-                  >
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        isActive ? 'text-teal-700' : 'text-slate-400'
-                      }`}
-                    />
-                    {!sidebarCollapsed && (
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold truncate">{item.label}</div>
-                        <div className="text-[11px] text-slate-500 truncate">{item.sublabel}</div>
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-          </div>
+          {purchaseNavItems.length > 0 && (
+            <div className="space-y-1">
+              {!sidebarCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => setPurchaseGroupOpen((v) => !v)}
+                  className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700 transition-colors"
+                >
+                  <span>Currency Purchase (ক্রয়)</span>
+                  {purchaseGroupOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
+              {(sidebarCollapsed || purchaseGroupOpen) &&
+                purchaseNavItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id;
+                  return (
+                    <div key={item.id} className="space-y-1">
+                      <button
+                        type="button"
+                        title={sidebarCollapsed ? `${item.label} (${item.sublabel})` : undefined}
+                        onClick={() => setActiveTab(item.id)}
+                        className={`w-full flex items-center rounded-lg transition-colors ${
+                          sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2 text-left'
+                        } ${
+                          isActive
+                            ? 'bg-teal-50 text-teal-800'
+                            : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                        }`}
+                      >
+                        <Icon
+                          className={`w-4 h-4 shrink-0 ${
+                            isActive ? 'text-teal-700' : 'text-slate-400'
+                          }`}
+                        />
+                        {!sidebarCollapsed && (
+                          <div className="min-w-0">
+                            <div className="text-sm font-semibold truncate">{item.label}</div>
+                            <div className="text-[11px] text-slate-500 truncate">{item.sublabel}</div>
+                          </div>
+                        )}
+                      </button>
+                      {!sidebarCollapsed &&
+                        item.id === 'purchases' &&
+                        activePurchaseCurrencies.length > 0 && (
+                          <div className="pl-7 pr-2 space-y-0.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedCurrencyFilter('ALL');
+                                setActiveTab('purchases');
+                              }}
+                              className={`w-full text-left px-2.5 py-1 rounded text-xs transition-colors ${
+                                activeTab === 'purchases' && selectedCurrencyFilter === 'ALL'
+                                  ? 'bg-teal-100/70 text-teal-900 font-semibold'
+                                  : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+                              }`}
+                            >
+                              All Currencies (সব মুদ্রা)
+                            </button>
+                            {activePurchaseCurrencies.map((cur) => (
+                              <button
+                                key={cur.code}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedCurrencyFilter(cur.code);
+                                  setActiveTab('purchases');
+                                }}
+                                className={`w-full flex items-center justify-between px-2.5 py-1 rounded text-xs transition-colors ${
+                                  activeTab === 'purchases' && selectedCurrencyFilter === cur.code
+                                    ? 'bg-teal-100/70 text-teal-900 font-semibold'
+                                    : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800'
+                                }`}
+                              >
+                                <span className="truncate">{cur.code} Purchase</span>
+                                <span className="text-[10px] text-slate-400 truncate ml-1">
+                                  {cur.name.split(' ')[0]}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                    </div>
+                  );
+                })}
+            </div>
+          )}
 
-          <div className="space-y-1 pt-2 border-t border-slate-200">
-            {!sidebarCollapsed && (
-              <button
-                type="button"
-                onClick={() => setUsdGroupOpen((v) => !v)}
-                className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700 transition-colors"
-              >
-                <span>USD Order Management (বিক্রি)</span>
-                {usdGroupOpen ? (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronRight className="w-3.5 h-3.5" />
-                )}
-              </button>
-            )}
-            {(sidebarCollapsed || usdGroupOpen) &&
-              usdNavItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    title={sidebarCollapsed ? `${item.label} (${item.sublabel})` : undefined}
-                    onClick={() => setActiveTab(item.id)}
-                    className={`w-full flex items-center rounded-lg transition-colors ${
-                      sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2 text-left'
-                    } ${
-                      isActive
-                        ? 'bg-teal-50 text-teal-800'
-                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                    }`}
-                  >
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        isActive ? 'text-teal-700' : 'text-slate-400'
+          {usdNavItems.length > 0 && (
+            <div className="space-y-1 pt-2 border-t border-slate-200">
+              {!sidebarCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => setUsdGroupOpen((v) => !v)}
+                  className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700 transition-colors"
+                >
+                  <span>USD Order Management (বিক্রি)</span>
+                  {usdGroupOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
+              {(sidebarCollapsed || usdGroupOpen) &&
+                usdNavItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={sidebarCollapsed ? `${item.label} (${item.sublabel})` : undefined}
+                      onClick={() => setActiveTab(item.id)}
+                      className={`w-full flex items-center rounded-lg transition-colors ${
+                        sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2 text-left'
+                      } ${
+                        isActive
+                          ? 'bg-teal-50 text-teal-800'
+                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                       }`}
-                    />
-                    {!sidebarCollapsed && (
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold truncate">{item.label}</div>
-                        <div className="text-[11px] text-slate-500 truncate">{item.sublabel}</div>
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-          </div>
+                    >
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          isActive ? 'text-teal-700' : 'text-slate-400'
+                        }`}
+                      />
+                      {!sidebarCollapsed && (
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold truncate">{item.label}</div>
+                          <div className="text-[11px] text-slate-500 truncate">{item.sublabel}</div>
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+            </div>
+          )}
 
-          <div className="space-y-1 pt-2 border-t border-slate-200">
-            {!sidebarCollapsed && (
-              <button
-                type="button"
-                onClick={() => setTreasuryGroupOpen((v) => !v)}
-                className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700 transition-colors"
-              >
-                <span>Treasury &amp; Vault (ভল্ট ও খরচ)</span>
-                {treasuryGroupOpen ? (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronRight className="w-3.5 h-3.5" />
-                )}
-              </button>
-            )}
-            {(sidebarCollapsed || treasuryGroupOpen) &&
-              treasuryNavItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    title={sidebarCollapsed ? `${item.label} (${item.sublabel})` : undefined}
-                    onClick={() => setActiveTab(item.id)}
-                    className={`w-full flex items-center rounded-lg transition-colors ${
-                      sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2 text-left'
-                    } ${
-                      isActive
-                        ? 'bg-teal-50 text-teal-800'
-                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                    }`}
-                  >
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        isActive ? 'text-teal-700' : 'text-slate-400'
+          {treasuryNavItems.length > 0 && (
+            <div className="space-y-1 pt-2 border-t border-slate-200">
+              {!sidebarCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => setTreasuryGroupOpen((v) => !v)}
+                  className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700 transition-colors"
+                >
+                  <span>Treasury &amp; Vault (ভল্ট ও খরচ)</span>
+                  {treasuryGroupOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
+              {(sidebarCollapsed || treasuryGroupOpen) &&
+                treasuryNavItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={sidebarCollapsed ? `${item.label} (${item.sublabel})` : undefined}
+                      onClick={() => setActiveTab(item.id)}
+                      className={`w-full flex items-center rounded-lg transition-colors ${
+                        sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2 text-left'
+                      } ${
+                        isActive
+                          ? 'bg-teal-50 text-teal-800'
+                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                       }`}
-                    />
-                    {!sidebarCollapsed && (
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold truncate">{item.label}</div>
-                        <div className="text-[11px] text-slate-500 truncate">{item.sublabel}</div>
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-          </div>
+                    >
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          isActive ? 'text-teal-700' : 'text-slate-400'
+                        }`}
+                      />
+                      {!sidebarCollapsed && (
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold truncate">{item.label}</div>
+                          <div className="text-[11px] text-slate-500 truncate">{item.sublabel}</div>
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+            </div>
+          )}
 
-          <div className="space-y-1 pt-2 border-t border-slate-200">
-            {!sidebarCollapsed && (
-              <button
-                type="button"
-                onClick={() => setReportsGroupOpen((v) => !v)}
-                className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700 transition-colors"
-              >
-                <span>Reports (রিপোর্ট)</span>
-                {reportsGroupOpen ? (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronRight className="w-3.5 h-3.5" />
-                )}
-              </button>
-            )}
-            {(sidebarCollapsed || reportsGroupOpen) &&
-              reportsNavItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    title={sidebarCollapsed ? `${item.label} (${item.sublabel})` : undefined}
-                    onClick={() => setActiveTab(item.id)}
-                    className={`w-full flex items-center rounded-lg transition-colors ${
-                      sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2 text-left'
-                    } ${
-                      isActive
-                        ? 'bg-teal-50 text-teal-800'
-                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                    }`}
-                  >
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        isActive ? 'text-teal-700' : 'text-slate-400'
+          {reportsNavItems.length > 0 && (
+            <div className="space-y-1 pt-2 border-t border-slate-200">
+              {!sidebarCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => setReportsGroupOpen((v) => !v)}
+                  className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700 transition-colors"
+                >
+                  <span>Reports (রিপোর্ট)</span>
+                  {reportsGroupOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
+              {(sidebarCollapsed || reportsGroupOpen) &&
+                reportsNavItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={sidebarCollapsed ? `${item.label} (${item.sublabel})` : undefined}
+                      onClick={() => setActiveTab(item.id)}
+                      className={`w-full flex items-center rounded-lg transition-colors ${
+                        sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2 text-left'
+                      } ${
+                        isActive
+                          ? 'bg-teal-50 text-teal-800'
+                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                       }`}
-                    />
-                    {!sidebarCollapsed && (
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold truncate">{item.label}</div>
-                        <div className="text-[11px] text-slate-500 truncate">{item.sublabel}</div>
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-          </div>
+                    >
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          isActive ? 'text-teal-700' : 'text-slate-400'
+                        }`}
+                      />
+                      {!sidebarCollapsed && (
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold truncate">{item.label}</div>
+                          <div className="text-[11px] text-slate-500 truncate">{item.sublabel}</div>
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+            </div>
+          )}
 
-          <div className="space-y-1 pt-2 border-t border-slate-200">
-            {!sidebarCollapsed && (
-              <button
-                type="button"
-                onClick={() => setMasterGroupOpen((v) => !v)}
-                className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700 transition-colors"
-              >
-                <span>Master Data (মাস্টার ডাটা)</span>
-                {masterGroupOpen ? (
-                  <ChevronDown className="w-3.5 h-3.5" />
-                ) : (
-                  <ChevronRight className="w-3.5 h-3.5" />
-                )}
-              </button>
-            )}
-            {(sidebarCollapsed || masterGroupOpen) &&
-              masterNavItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    title={sidebarCollapsed ? `${item.label} (${item.sublabel})` : undefined}
-                    onClick={() => setActiveTab(item.id)}
-                    className={`w-full flex items-center rounded-lg transition-colors ${
-                      sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2 text-left'
-                    } ${
-                      isActive
-                        ? 'bg-teal-50 text-teal-800'
-                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                    }`}
-                  >
-                    <Icon
-                      className={`w-4 h-4 shrink-0 ${
-                        isActive ? 'text-teal-700' : 'text-slate-400'
+          {masterNavItems.length > 0 && (
+            <div className="space-y-1 pt-2 border-t border-slate-200">
+              {!sidebarCollapsed && (
+                <button
+                  type="button"
+                  onClick={() => setMasterGroupOpen((v) => !v)}
+                  className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700 transition-colors"
+                >
+                  <span>Master Data (মাস্টার ডাটা)</span>
+                  {masterGroupOpen ? (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              )}
+              {(sidebarCollapsed || masterGroupOpen) &&
+                masterNavItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={sidebarCollapsed ? `${item.label} (${item.sublabel})` : undefined}
+                      onClick={() => setActiveTab(item.id)}
+                      className={`w-full flex items-center rounded-lg transition-colors ${
+                        sidebarCollapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2 text-left'
+                      } ${
+                        isActive
+                          ? 'bg-teal-50 text-teal-800'
+                          : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
                       }`}
-                    />
-                    {!sidebarCollapsed && (
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold truncate">{item.label}</div>
-                        <div className="text-[11px] text-slate-500 truncate">{item.sublabel}</div>
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-          </div>
+                    >
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          isActive ? 'text-teal-700' : 'text-slate-400'
+                        }`}
+                      />
+                      {!sidebarCollapsed && (
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold truncate">{item.label}</div>
+                          <div className="text-[11px] text-slate-500 truncate">{item.sublabel}</div>
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+            </div>
+          )}
         </nav>
 
         {!sidebarCollapsed && (
@@ -1138,210 +1359,258 @@ export default function App() {
               </button>
             </div>
             <nav className="flex-1 p-3 space-y-4 overflow-y-auto">
-              <div className="space-y-1">
-                <button
-                  type="button"
-                  onClick={() => setPurchaseGroupOpen((v) => !v)}
-                  className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700"
-                >
-                  <span>Currency Purchase</span>
-                  {purchaseGroupOpen ? (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  )}
-                </button>
-                {purchaseGroupOpen &&
-                  purchaseNavItems.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveTab(item.id);
-                          setMobileNavOpen(false);
-                        }}
-                        className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left ${
-                          isActive
-                            ? 'bg-teal-50 text-teal-800'
-                            : 'text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <div>
-                          <div className="text-sm font-semibold">{item.label}</div>
-                          <div className="text-[11px] text-slate-500">{item.sublabel}</div>
+              {purchaseNavItems.length > 0 && (
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => setPurchaseGroupOpen((v) => !v)}
+                    className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700"
+                  >
+                    <span>Currency Purchase</span>
+                    {purchaseGroupOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                  {purchaseGroupOpen &&
+                    purchaseNavItems.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = activeTab === item.id;
+                      return (
+                        <div key={item.id} className="space-y-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab(item.id);
+                              setMobileNavOpen(false);
+                            }}
+                            className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left ${
+                              isActive
+                                ? 'bg-teal-50 text-teal-800'
+                                : 'text-slate-600 hover:bg-slate-50'
+                            }`}
+                          >
+                            <Icon className="w-4 h-4 shrink-0" />
+                            <div>
+                              <div className="text-sm font-semibold">{item.label}</div>
+                              <div className="text-[11px] text-slate-500">{item.sublabel}</div>
+                            </div>
+                          </button>
+                          {item.id === 'purchases' && activePurchaseCurrencies.length > 0 && (
+                            <div className="pl-7 pr-2 space-y-0.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedCurrencyFilter('ALL');
+                                  setActiveTab('purchases');
+                                  setMobileNavOpen(false);
+                                }}
+                                className={`w-full text-left px-2.5 py-1 rounded text-xs ${
+                                  activeTab === 'purchases' && selectedCurrencyFilter === 'ALL'
+                                    ? 'bg-teal-100/70 text-teal-900 font-semibold'
+                                    : 'text-slate-500 hover:bg-slate-50'
+                                }`}
+                              >
+                                All Currencies
+                              </button>
+                              {activePurchaseCurrencies.map((cur) => (
+                                <button
+                                  key={cur.code}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedCurrencyFilter(cur.code);
+                                    setActiveTab('purchases');
+                                    setMobileNavOpen(false);
+                                  }}
+                                  className={`w-full text-left px-2.5 py-1 rounded text-xs ${
+                                    activeTab === 'purchases' && selectedCurrencyFilter === cur.code
+                                      ? 'bg-teal-100/70 text-teal-900 font-semibold'
+                                      : 'text-slate-500 hover:bg-slate-50'
+                                  }`}
+                                >
+                                  {cur.code} Purchase
+                                </button>
+                              ))}
+                            </div>
+                          )}
                         </div>
-                      </button>
-                    );
-                  })}
-              </div>
+                      );
+                    })}
+                </div>
+              )}
 
-              <div className="space-y-1 pt-2 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setUsdGroupOpen((v) => !v)}
-                  className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700"
-                >
-                  <span>USD Order Management</span>
-                  {usdGroupOpen ? (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  )}
-                </button>
-                {usdGroupOpen &&
-                  usdNavItems.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveTab(item.id);
-                          setMobileNavOpen(false);
-                        }}
-                        className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left ${
-                          isActive
-                            ? 'bg-teal-50 text-teal-800'
-                            : 'text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <div>
-                          <div className="text-sm font-semibold">{item.label}</div>
-                          <div className="text-[11px] text-slate-500">{item.sublabel}</div>
-                        </div>
-                      </button>
-                    );
-                  })}
-              </div>
+              {usdNavItems.length > 0 && (
+                <div className="space-y-1 pt-2 border-t border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setUsdGroupOpen((v) => !v)}
+                    className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700"
+                  >
+                    <span>USD Order Management</span>
+                    {usdGroupOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                  {usdGroupOpen &&
+                    usdNavItems.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = activeTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveTab(item.id);
+                            setMobileNavOpen(false);
+                          }}
+                          className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left ${
+                            isActive
+                              ? 'bg-teal-50 text-teal-800'
+                              : 'text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <div>
+                            <div className="text-sm font-semibold">{item.label}</div>
+                            <div className="text-[11px] text-slate-500">{item.sublabel}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
 
-              <div className="space-y-1 pt-2 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setTreasuryGroupOpen((v) => !v)}
-                  className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700"
-                >
-                  <span>Treasury &amp; Vault</span>
-                  {treasuryGroupOpen ? (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  )}
-                </button>
-                {treasuryGroupOpen &&
-                  treasuryNavItems.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveTab(item.id);
-                          setMobileNavOpen(false);
-                        }}
-                        className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left ${
-                          isActive
-                            ? 'bg-teal-50 text-teal-800'
-                            : 'text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <div>
-                          <div className="text-sm font-semibold">{item.label}</div>
-                          <div className="text-[11px] text-slate-500">{item.sublabel}</div>
-                        </div>
-                      </button>
-                    );
-                  })}
-              </div>
+              {treasuryNavItems.length > 0 && (
+                <div className="space-y-1 pt-2 border-t border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setTreasuryGroupOpen((v) => !v)}
+                    className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700"
+                  >
+                    <span>Treasury &amp; Vault</span>
+                    {treasuryGroupOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                  {treasuryGroupOpen &&
+                    treasuryNavItems.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = activeTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveTab(item.id);
+                            setMobileNavOpen(false);
+                          }}
+                          className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left ${
+                            isActive
+                              ? 'bg-teal-50 text-teal-800'
+                              : 'text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <div>
+                            <div className="text-sm font-semibold">{item.label}</div>
+                            <div className="text-[11px] text-slate-500">{item.sublabel}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
 
-              <div className="space-y-1 pt-2 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setReportsGroupOpen((v) => !v)}
-                  className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700"
-                >
-                  <span>Reports (রিপোর্ট)</span>
-                  {reportsGroupOpen ? (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  )}
-                </button>
-                {reportsGroupOpen &&
-                  reportsNavItems.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveTab(item.id);
-                          setMobileNavOpen(false);
-                        }}
-                        className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left ${
-                          isActive
-                            ? 'bg-teal-50 text-teal-800'
-                            : 'text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <div>
-                          <div className="text-sm font-semibold">{item.label}</div>
-                          <div className="text-[11px] text-slate-500">{item.sublabel}</div>
-                        </div>
-                      </button>
-                    );
-                  })}
-              </div>
+              {reportsNavItems.length > 0 && (
+                <div className="space-y-1 pt-2 border-t border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setReportsGroupOpen((v) => !v)}
+                    className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700"
+                  >
+                    <span>Reports (রিপোর্ট)</span>
+                    {reportsGroupOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                  {reportsGroupOpen &&
+                    reportsNavItems.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = activeTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveTab(item.id);
+                            setMobileNavOpen(false);
+                          }}
+                          className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left ${
+                            isActive
+                              ? 'bg-teal-50 text-teal-800'
+                              : 'text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <div>
+                            <div className="text-sm font-semibold">{item.label}</div>
+                            <div className="text-[11px] text-slate-500">{item.sublabel}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
 
-              <div className="space-y-1 pt-2 border-t border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setMasterGroupOpen((v) => !v)}
-                  className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700"
-                >
-                  <span>Master Data</span>
-                  {masterGroupOpen ? (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  )}
-                </button>
-                {masterGroupOpen &&
-                  masterNavItems.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          setActiveTab(item.id);
-                          setMobileNavOpen(false);
-                        }}
-                        className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left ${
-                          isActive
-                            ? 'bg-teal-50 text-teal-800'
-                            : 'text-slate-600 hover:bg-slate-50'
-                        }`}
-                      >
-                        <Icon className="w-4 h-4 shrink-0" />
-                        <div>
-                          <div className="text-sm font-semibold">{item.label}</div>
-                          <div className="text-[11px] text-slate-500">{item.sublabel}</div>
-                        </div>
-                      </button>
-                    );
-                  })}
-              </div>
+              {masterNavItems.length > 0 && (
+                <div className="space-y-1 pt-2 border-t border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setMasterGroupOpen((v) => !v)}
+                    className="w-full flex items-center justify-between px-3 pb-1 text-[11px] font-semibold text-slate-400 hover:text-slate-700"
+                  >
+                    <span>Master Data</span>
+                    {masterGroupOpen ? (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+                  {masterGroupOpen &&
+                    masterNavItems.map((item) => {
+                      const Icon = item.icon;
+                      const isActive = activeTab === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveTab(item.id);
+                            setMobileNavOpen(false);
+                          }}
+                          className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left ${
+                            isActive
+                              ? 'bg-teal-50 text-teal-800'
+                              : 'text-slate-600 hover:bg-slate-50'
+                          }`}
+                        >
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <div>
+                            <div className="text-sm font-semibold">{item.label}</div>
+                            <div className="text-[11px] text-slate-500">{item.sublabel}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                </div>
+              )}
             </nav>
           </aside>
         </div>
@@ -1354,7 +1623,7 @@ export default function App() {
         }`}
       >
         {/* Top Bar */}
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-8 sticky top-0 z-20">
+        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-20">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -1388,13 +1657,41 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-4 shrink-0">
-            <span className="hidden md:inline text-xs text-slate-500 whitespace-nowrap">
+          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+            {activeStaffMembers.length > 0 && (
+              <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg">
+                <UserCog className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <select
+                  aria-label="Active team desk role"
+                  value={activeStaff?.id ?? ''}
+                  onChange={(e) => setActiveStaffId(e.target.value)}
+                  className="bg-transparent text-xs font-medium text-slate-700 focus:outline-none max-w-[175px]"
+                >
+                  {activeStaffMembers.map((staff) => (
+                    <option key={staff.id} value={staff.id}>
+                      {staff.name} · {DESK_ROLE_LABELS[staff.deskRole ?? 'owner']}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => void refreshSilent()}
+              title={lastSyncedAt ? `Last synced at ${lastSyncedAt}` : 'Sync latest team entries'}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin text-teal-700' : ''}`} />
+              <span className="hidden sm:inline">Sync</span>
+            </button>
+
+            <span className="hidden xl:inline text-xs text-slate-500 whitespace-nowrap">
               {db?.settings.paymentChargeMode === 'company_expense'
                 ? 'Charge Rule: Company Expense'
                 : 'Charge Rule: Customer Pays'}
             </span>
-            {isUsdTab ? (
+            {isUsdTab && isTabAllowedForRole('usd-entry', activeDeskRole) ? (
               <button
                 type="button"
                 onClick={() => setActiveTab('usd-entry')}
@@ -1403,7 +1700,7 @@ export default function App() {
                 <Plus className="w-3.5 h-3.5" />
                 New USD Order
               </button>
-            ) : (
+            ) : isTabAllowedForRole('purchases', activeDeskRole) ? (
               <button
                 type="button"
                 onClick={() => startNewPurchase()}
@@ -1411,6 +1708,15 @@ export default function App() {
               >
                 <Plus className="w-3.5 h-3.5" />
                 New Purchase
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => openAdvanceModal()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Deposit Advance
               </button>
             )}
           </div>
@@ -1455,6 +1761,8 @@ export default function App() {
                   currencies={db.currencies}
                   chargePresets={db.chargePresets}
                   customerAdvanceBalances={customerAdvanceBalances}
+                  selectedCurrencyFilter={selectedCurrencyFilter}
+                  onSelectCurrencyFilter={setSelectedCurrencyFilter}
                   showNewForm={showNewPurchaseForm}
                   preselectedCustomerId={preselectedCustomerId}
                   onOpenNewForm={() => setShowNewPurchaseForm(true)}
@@ -1476,8 +1784,11 @@ export default function App() {
                   purchases={enriched.purchases}
                   payments={enriched.payments}
                   advances={enriched.advances}
+                  usdOrders={enriched.usdOrders}
+                  usdOrderPayments={enriched.usdOrderPayments}
                   onAddPayment={(pur) => setPaymentModalPurchaseId(pur.id)}
                   onViewPurchase={(pur) => setDetailPurchaseId(pur.id)}
+                  onCollectUsdPayment={(ord) => setCollectModalOrderId(ord.id)}
                   onOpenAdvanceModal={() => openAdvanceModal()}
                   onCreateAccount={handleCreateAccount}
                 />
@@ -1497,6 +1808,7 @@ export default function App() {
                   onStartNewPurchaseForCustomer={(cid) => startNewPurchase(cid)}
                   onOpenAdvanceModal={(cid) => openAdvanceModal(cid)}
                   onDeliverUsd={(ord) => setDeliveryModalOrderId(ord.id)}
+                  onCollectUsdPayment={(ord) => setCollectModalOrderId(ord.id)}
                   onViewUsdOrder={(ord) => setDetailOrderId(ord.id)}
                   onOpenDueReceipt={(customer, summary) =>
                     setReceiptTarget({ type: 'customer_due', customer, summary })
@@ -1542,6 +1854,7 @@ export default function App() {
                   purchases={enriched.purchases}
                   payments={enriched.payments}
                   usdOrders={enriched.usdOrders}
+                  usdOrderPayments={enriched.usdOrderPayments}
                   accounts={enriched.accounts}
                   advances={enriched.advances}
                   customers={db.customers}
@@ -1626,6 +1939,7 @@ export default function App() {
                   onEditOrder={(ord) => setEditingOrderId(ord.id)}
                   onChangeStatus={(ord) => setStatusModalOrderId(ord.id)}
                   onDeliverUsd={(ord) => setDeliveryModalOrderId(ord.id)}
+                  onCollectPayment={(ord) => setCollectModalOrderId(ord.id)}
                   onOpenCustomerLedger={openCustomerLedger}
                 />
               )}
@@ -1675,6 +1989,7 @@ export default function App() {
           }}
           onChangeStatus={(ord) => setStatusModalOrderId(ord.id)}
           onDeliverUsd={(ord) => setDeliveryModalOrderId(ord.id)}
+          onCollectPayment={(ord) => setCollectModalOrderId(ord.id)}
           onAdjustAdvance={handleAdjustUsdOrderAdvance}
           onOpenCustomerLedger={openCustomerLedger}
           onOpenReceipt={(ord) => setReceiptTarget({ type: 'usd_order', order: ord })}
@@ -1717,6 +2032,16 @@ export default function App() {
           staffMembers={db.staffMembers}
           onClose={() => setDeliveryModalOrderId(null)}
           onSubmitDelivery={handleSubmitUsdDelivery}
+        />
+      )}
+
+      {/* USD Order Payment Collection Modal */}
+      {collectModalOrder && enriched && (
+        <UsdOrderPaymentModal
+          order={collectModalOrder}
+          accounts={enriched.accounts}
+          onClose={() => setCollectModalOrderId(null)}
+          onCollectPayment={handleCollectUsdPayment}
         />
       )}
 

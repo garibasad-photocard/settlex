@@ -5,6 +5,7 @@ import type {
   CancellationReasonMaster,
   ChargePreset,
   ChargePresetCategory,
+  DeskRole,
   EnrichedAccount,
   MasterCurrency,
   StaffMember,
@@ -39,11 +40,12 @@ interface MasterDataViewProps {
   onCreateStaff: (payload: {
     name: string;
     role: string;
+    deskRole?: DeskRole;
     phone?: string;
   }) => Promise<void>;
   onUpdateStaff: (
     id: string,
-    payload: Partial<Pick<StaffMember, 'name' | 'role' | 'phone' | 'active'>>,
+    payload: Partial<Pick<StaffMember, 'name' | 'role' | 'deskRole' | 'phone' | 'active'>>,
   ) => Promise<void>;
   onCreateAccount: (payload: {
     name: string;
@@ -82,6 +84,13 @@ const CATEGORY_LABELS: Record<ChargePresetCategory, string> = {
   expense: 'Company Expense',
 };
 
+const DESK_ROLE_LABELS: Record<DeskRole, string> = {
+  owner: 'Owner / All Access',
+  currency_desk: 'Currency Buy Desk (SAR/AED)',
+  usd_desk: 'USD Sales Desk',
+  payment_desk: 'Payment & Cash Desk',
+};
+
 export const MasterDataView: React.FC<MasterDataViewProps> = ({
   currencies,
   staffMembers,
@@ -115,6 +124,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
   // Staff form state
   const [staffName, setStaffName] = useState('');
   const [staffRole, setStaffRole] = useState('Operator');
+  const [staffDeskRole, setStaffDeskRole] = useState<DeskRole>('currency_desk');
   const [staffPhone, setStaffPhone] = useState('');
 
   // Account form state
@@ -198,6 +208,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
       await onCreateStaff({
         name: staffName.trim(),
         role: staffRole.trim() || 'Operator',
+        deskRole: staffDeskRole,
         phone: staffPhone.trim(),
       });
       setStaffName('');
@@ -574,7 +585,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
             <div className="text-xs font-semibold text-slate-900">
               Add Staff / Operator (ডেলিভারি ও অর্ডার সম্পন্নকারী যোগ করুন)
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+            <div className="grid grid-cols-1 sm:grid-cols-5 gap-3 items-end">
               <div className="sm:col-span-2">
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Staff / Operator Name *
@@ -588,7 +599,7 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Role</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Title</label>
                 <select
                   value={staffRole}
                   onChange={(e) => setStaffRole(e.target.value)}
@@ -597,6 +608,22 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                   <option value="Operator">Operator</option>
                   <option value="Cashier">Cashier</option>
                   <option value="Manager">Manager</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Desk Role (দায়িত্ব)
+                </label>
+                <select
+                  value={staffDeskRole}
+                  onChange={(e) => setStaffDeskRole(e.target.value as DeskRole)}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-600"
+                >
+                  {(Object.keys(DESK_ROLE_LABELS) as DeskRole[]).map((dr) => (
+                    <option key={dr} value={dr}>
+                      {DESK_ROLE_LABELS[dr]}
+                    </option>
+                  ))}
                 </select>
               </div>
               <div>
@@ -628,7 +655,8 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                 <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-600">
                   <th className="py-2.5 px-4 font-semibold">Code</th>
                   <th className="py-2.5 px-4 font-semibold">Name</th>
-                  <th className="py-2.5 px-4 font-semibold">Role</th>
+                  <th className="py-2.5 px-4 font-semibold">Title</th>
+                  <th className="py-2.5 px-4 font-semibold">Desk Access Role</th>
                   <th className="py-2.5 px-4 font-semibold">Phone</th>
                   <th className="py-2.5 px-4 font-semibold">Status</th>
                   <th className="py-2.5 px-4 font-semibold text-right">Action</th>
@@ -642,6 +670,26 @@ export const MasterDataView: React.FC<MasterDataViewProps> = ({
                     </td>
                     <td className="py-3 px-4 font-semibold text-slate-900">{stf.name}</td>
                     <td className="py-3 px-4 text-slate-700">{stf.role}</td>
+                    <td className="py-3 px-4">
+                      <select
+                        value={stf.deskRole ?? 'owner'}
+                        disabled={busyId === `stf-role-${stf.id}`}
+                        onChange={(e) => {
+                          const nextRole = e.target.value as DeskRole;
+                          setBusyId(`stf-role-${stf.id}`);
+                          void onUpdateStaff(stf.id, { deskRole: nextRole }).finally(
+                            () => setBusyId(null),
+                          );
+                        }}
+                        className="px-2 py-1 text-xs bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-1 focus:ring-teal-600"
+                      >
+                        {(Object.keys(DESK_ROLE_LABELS) as DeskRole[]).map((dr) => (
+                          <option key={dr} value={dr}>
+                            {DESK_ROLE_LABELS[dr]}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
                     <td className="py-3 px-4 font-mono text-slate-600">
                       {stf.phone || '—'}
                     </td>

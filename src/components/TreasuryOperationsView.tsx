@@ -380,7 +380,7 @@ export const TreasuryOperationsView: React.FC<TreasuryOperationsViewProps> = ({
               Treasury, Currency Vault &amp; Operations (ট্রেজারি, ভল্ট ও দৈনিক ক্লোজিং)
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Live foreign currency inventory, split SAR allocations, cash/bank transfers, office expenses &amp; day-close audit
+              Live foreign currency inventory, split currency allocations, cash/bank transfers, office expenses &amp; day-close audit
             </p>
           </div>
           <div className="text-xs font-mono tabular-nums text-slate-600">
@@ -591,7 +591,7 @@ export const TreasuryOperationsView: React.FC<TreasuryOperationsViewProps> = ({
                     activeUsdOrders.map((o) => (
                       <option key={o.id} value={o.id}>
                         {o.orderCode} · {o.customerName} · ${formatNumber(o.orderUsd)} (Req{' '}
-                        {formatNumber(o.requiredSar)} SAR)
+                        {formatNumber(o.requiredSar)} {o.effectiveSourceCurrency})
                       </option>
                     ))
                   )}

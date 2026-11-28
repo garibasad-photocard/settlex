@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Eye, Pencil, Plus, RefreshCw, Search, Send } from 'lucide-react';
+import { Banknote, Eye, Pencil, Plus, RefreshCw, Search, Send } from 'lucide-react';
 import type { EnrichedUsdOrder, UsdOrderStatus } from '../types';
 import { formatBdt, formatNumber } from '../lib/ledger';
 
@@ -20,6 +20,7 @@ interface UsdOrdersViewProps {
   onEditOrder: (order: EnrichedUsdOrder) => void;
   onChangeStatus: (order: EnrichedUsdOrder) => void;
   onDeliverUsd: (order: EnrichedUsdOrder) => void;
+  onCollectPayment?: (order: EnrichedUsdOrder) => void;
   onOpenCustomerLedger: (customerId: string) => void;
 }
 
@@ -33,7 +34,7 @@ const STATUS_TEXT_CLASS: Record<UsdOrderStatus, string> = {
 const MODE_TITLES: Record<UsdOrderListMode, { title: string; subtitle: string }> = {
   dashboard: {
     title: 'USD Order Dashboard (ডলার বিক্রি ওভারভিউ)',
-    subtitle: 'Track order volumes, SAR sourcing costs, and fulfillment status across all USD sales',
+    subtitle: 'Track order volumes, multi-currency sourcing costs, buyer collections, and fulfillment status',
   },
   all: {
     title: 'All USD Orders (সকল ডলার অর্ডার)',
@@ -66,6 +67,7 @@ export const UsdOrdersView: React.FC<UsdOrdersViewProps> = ({
   onEditOrder,
   onChangeStatus,
   onDeliverUsd,
+  onCollectPayment,
   onOpenCustomerLedger,
 }) => {
   const [search, setSearch] = useState('');
@@ -85,18 +87,27 @@ export const UsdOrdersView: React.FC<UsdOrdersViewProps> = ({
     const totalOrderUsd = activeOrders.reduce((s, o) => s + o.orderUsd, 0);
     const totalDeliveredUsd = activeOrders.reduce((s, o) => s + o.deliveredUsd, 0);
     const totalRemainingUsd = activeOrders.reduce((s, o) => s + o.remainingUsd, 0);
-    const totalRequiredSar = activeOrders.reduce((s, o) => s + o.requiredSar, 0);
     const totalCostBdt = activeOrders.reduce((s, o) => s + o.totalCostBdt, 0);
     const totalSaleValueBdt = activeOrders.reduce((s, o) => s + o.orderValueBdt, 0);
+    const totalReceivableBdt = activeOrders.reduce((s, o) => s + o.netOrderReceivableBdt, 0);
     const estimatedMarginBdt = totalSaleValueBdt - totalCostBdt;
+    const byCurrency = new Map<string, number>();
+    for (const o of activeOrders) {
+      const code = o.effectiveSourceCurrency;
+      byCurrency.set(code, (byCurrency.get(code) ?? 0) + o.requiredSar);
+    }
+    const sourcingBreakdown = Array.from(byCurrency.entries()).map(
+      ([code, qty]) => `${formatNumber(qty)} ${code}`,
+    );
     return {
       totalOrderUsd,
       totalDeliveredUsd,
       totalRemainingUsd,
-      totalRequiredSar,
       totalCostBdt,
       totalSaleValueBdt,
+      totalReceivableBdt,
       estimatedMarginBdt,
+      sourcingBreakdown,
     };
   }, [orders]);
 
@@ -146,12 +157,17 @@ export const UsdOrdersView: React.FC<UsdOrdersViewProps> = ({
             </div>
 
             <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="text-xs text-slate-500">Required SAR &amp; Cost</div>
-              <div className="text-xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-                {formatNumber(metrics.totalRequiredSar)} SAR
+              <div className="text-xs text-slate-500">Required Sourcing &amp; Buyer Receivable</div>
+              <div className="text-base font-bold font-mono tabular-nums text-slate-900 mt-1">
+                {metrics.sourcingBreakdown.length > 0
+                  ? metrics.sourcingBreakdown.join(' · ')
+                  : '0 SAR'}
               </div>
               <div className="text-xs text-slate-500 mt-1">
-                Total Cost: {formatBdt(metrics.totalCostBdt)}
+                Cost: {formatBdt(metrics.totalCostBdt)} · Due BDT:{' '}
+                <span className="font-semibold text-amber-700">
+                  {formatBdt(metrics.totalReceivableBdt)}
+                </span>
               </div>
             </div>
 
@@ -315,13 +331,16 @@ export const UsdOrdersView: React.FC<UsdOrdersViewProps> = ({
                     USD Rate
                   </th>
                   <th className="py-2.5 px-4 font-semibold text-right whitespace-nowrap">
-                    Required SAR
+                    Source Qty
                   </th>
                   <th className="py-2.5 px-4 font-semibold text-right whitespace-nowrap">
-                    SAR Rate
+                    Source Rate
                   </th>
                   <th className="py-2.5 px-4 font-semibold text-right whitespace-nowrap">
                     Total Cost
+                  </th>
+                  <th className="py-2.5 px-4 font-semibold text-right whitespace-nowrap">
+                    Receivable / Plan
                   </th>
                   <th className="py-2.5 px-4 font-semibold whitespace-nowrap">Status</th>
                   <th className="py-2.5 px-4 font-semibold text-right whitespace-nowrap">
@@ -384,13 +403,37 @@ export const UsdOrdersView: React.FC<UsdOrdersViewProps> = ({
                       {formatBdt(ord.usdRate)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-900 whitespace-nowrap">
-                      {formatNumber(ord.requiredSar)}
+                      {formatNumber(ord.requiredSar)}{' '}
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        {ord.effectiveSourceCurrency}
+                      </span>
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
                       {formatBdt(ord.sarRate)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
                       {formatBdt(ord.totalCostBdt)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums whitespace-nowrap">
+                      {ord.status === 'Cancelled' ? (
+                        <span className="text-slate-400">—</span>
+                      ) : ord.netOrderReceivableBdt <= 0.01 ? (
+                        <div>
+                          <span className="text-emerald-700 font-semibold">Settled</span>
+                          <span className="block text-[11px] text-slate-500">
+                            {ord.expectedPaymentPlan || 'Bank'}
+                          </span>
+                        </div>
+                      ) : (
+                        <div>
+                          <span className="text-amber-700 font-semibold">
+                            Due {formatBdt(ord.netOrderReceivableBdt)}
+                          </span>
+                          <span className="block text-[11px] text-slate-500">
+                            Plan: {ord.expectedPaymentPlan || 'Bank'}
+                          </span>
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       <span className={STATUS_TEXT_CLASS[ord.status]}>
@@ -409,6 +452,21 @@ export const UsdOrdersView: React.FC<UsdOrdersViewProps> = ({
                       onClick={(e) => e.stopPropagation()}
                     >
                       <div className="inline-flex items-center gap-2">
+                        {ord.status !== 'Cancelled' &&
+                          ord.netOrderReceivableBdt > 0.01 &&
+                          onCollectPayment && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => onCollectPayment(ord)}
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline"
+                              >
+                                <Banknote className="w-3 h-3" />
+                                Collect
+                              </button>
+                              <span className="text-slate-300">|</span>
+                            </>
+                          )}
                         {ord.status !== 'Cancelled' && ord.remainingUsd > 0.01 && (
                           <>
                             <button

@@ -8,6 +8,7 @@ import type {
   EnrichedPayment,
   EnrichedPurchase,
   EnrichedUsdOrder,
+  EnrichedUsdOrderPayment,
   OfficeExpense,
   PaymentMethod,
   StaffMember,
@@ -28,6 +29,7 @@ interface ReportsViewProps {
   purchases: EnrichedPurchase[];
   payments: EnrichedPayment[];
   usdOrders: EnrichedUsdOrder[];
+  usdOrderPayments?: EnrichedUsdOrderPayment[];
   accounts: EnrichedAccount[];
   advances: EnrichedCustomerAdvance[];
   customers: Customer[];
@@ -69,6 +71,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   purchases,
   payments,
   usdOrders,
+  usdOrderPayments = [],
   accounts,
   advances,
   customers,
@@ -162,6 +165,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     [usdOrders, scope, selectedDate, selectedMonth, selectedYear, rangeStart, rangeEnd],
   );
 
+  const filteredUsdOrderPayments = useMemo(
+    () => usdOrderPayments.filter((c) => matchesScope(c.dateTime)),
+    [usdOrderPayments, scope, selectedDate, selectedMonth, selectedYear, rangeStart, rangeEnd],
+  );
+
   const filteredAdvances = useMemo(
     () => advances.filter((a) => matchesScope(a.dateTime)),
     [advances, scope, selectedDate, selectedMonth, selectedYear, rangeStart, rangeEnd],
@@ -213,6 +221,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       .filter((p) => p.method === 'DirectBuyer')
       .reduce((s, p) => s + p.amount, 0);
 
+    const totalUsdCollectedBdt = filteredUsdOrderPayments.reduce(
+      (s, c) => s + c.amountBdt,
+      0,
+    );
+
     const totalAdvanceDepositedBdt = filteredAdvances.reduce((s, a) => s + a.amount, 0);
 
     const totalOrderUsd = activeUsdOrders.reduce((s, o) => s + o.orderUsd, 0);
@@ -237,6 +250,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       totalPurchaseBdt,
       totalPurchaseDueBdt,
       totalPaymentPrincipal,
+      totalUsdCollectedBdt,
       totalCustomerPaymentCharge,
       totalCompanyExpenseCharge,
       totalOfficeExpenses,
@@ -256,6 +270,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   }, [
     filteredPurchases,
     filteredPayments,
+    filteredUsdOrderPayments,
     filteredAdvances,
     filteredExpenses,
     filteredTransfers,
@@ -272,6 +287,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         purchaseCount: number;
         purchaseBdt: number;
         paymentBdt: number;
+        usdCollectedBdt: number;
         companyExpenseBdt: number;
         orderCount: number;
         orderUsd: number;
@@ -289,6 +305,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           purchaseCount: 0,
           purchaseBdt: 0,
           paymentBdt: 0,
+          usdCollectedBdt: 0,
           companyExpenseBdt: 0,
           orderCount: 0,
           orderUsd: 0,
@@ -311,6 +328,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       r.paymentBdt += pay.amount;
       if (pay.chargeMode === 'company_expense') r.companyExpenseBdt += pay.charge;
     }
+    for (const col of filteredUsdOrderPayments) {
+      const r = ensure(toDateKey(col.dateTime));
+      r.usdCollectedBdt += col.amountBdt;
+    }
     for (const exp of filteredExpenses) {
       const r = ensure(toDateKey(exp.dateTime));
       r.companyExpenseBdt += exp.amount;
@@ -329,7 +350,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         netProfitBdt: r.orderValueBdt - r.orderCostBdt - r.companyExpenseBdt,
       }))
       .sort((a, b) => b.date.localeCompare(a.date));
-  }, [scope, filteredPurchases, filteredPayments, filteredExpenses, activeUsdOrders]);
+  }, [
+    scope,
+    filteredPurchases,
+    filteredPayments,
+    filteredUsdOrderPayments,
+    filteredExpenses,
+    activeUsdOrders,
+  ]);
 
   // 12-Month breakdown for Yearly scope
   const yearlyMonthlyRows = useMemo(() => {
@@ -338,12 +366,16 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       const prefix = `${selectedYear}-${String(idx + 1).padStart(2, '0')}`;
       const mPurchases = purchases.filter((p) => toDateKey(p.dateTime).startsWith(prefix));
       const mPayments = payments.filter((p) => toDateKey(p.dateTime).startsWith(prefix));
+      const mCollections = usdOrderPayments.filter((c) =>
+        toDateKey(c.dateTime).startsWith(prefix),
+      );
       const mExpenses = expenses.filter((e) => toDateKey(e.dateTime).startsWith(prefix));
       const mOrders = usdOrders.filter(
         (o) => o.status !== 'Cancelled' && toDateKey(o.orderDate).startsWith(prefix),
       );
       const purchaseBdt = mPurchases.reduce((s, p) => s + p.totalBdt, 0);
       const paymentBdt = mPayments.reduce((s, p) => s + p.amount, 0);
+      const usdCollectedBdt = mCollections.reduce((s, c) => s + c.amountBdt, 0);
       const companyExpenseBdt =
         mPayments
           .filter((p) => p.chargeMode === 'company_expense')
@@ -359,6 +391,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         purchaseCount: mPurchases.length,
         purchaseBdt,
         paymentBdt,
+        usdCollectedBdt,
         companyExpenseBdt,
         orderCount: mOrders.length,
         orderUsd,
@@ -367,7 +400,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         netProfitBdt,
       };
     });
-  }, [scope, selectedYear, purchases, payments, expenses, usdOrders]);
+  }, [scope, selectedYear, purchases, payments, usdOrderPayments, expenses, usdOrders]);
 
   const currencyBreakdown = useMemo(() => {
     const map = new Map<
@@ -556,8 +589,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const accountTotals = useMemo(() => {
     return {
       opening: accounts.reduce((s, a) => s + a.openingBalance, 0),
-      inflow: accounts.reduce((s, a) => s + a.totalInflowPrincipal, 0),
+      usdInflow: accounts.reduce((s, a) => s + a.totalUsdOrderCollections, 0),
       advances: accounts.reduce((s, a) => s + a.totalAdvanceDeposits, 0),
+      purchaseOutflow: accounts.reduce((s, a) => s + a.totalPurchaseOutflow, 0),
       custCharges: accounts.reduce((s, a) => s + a.totalCustomerChargeCollected, 0),
       transfersNet: accounts.reduce(
         (s, a) => s + a.totalTransfersIn - a.totalTransfersOut,
@@ -618,6 +652,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             | 'Paid for Other / Direct'
             | 'Advance Deposit'
             | 'USD Order'
+            | 'USD Collection'
             | 'USD Delivery'
             | 'Advance Adjusted';
           refCode: string;
@@ -670,6 +705,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         | 'Paid for Other / Direct'
         | 'Advance Deposit'
         | 'USD Order'
+        | 'USD Collection'
         | 'USD Delivery'
         | 'Advance Adjusted';
       refCode: string;
@@ -754,10 +790,26 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         dateTimeLabel: ord.orderDate,
         type: 'USD Order',
         refCode: ord.orderCode,
-        description: `$${formatNumber(ord.orderUsd)} @ ${formatNumber(ord.usdRate)} · Req ${formatNumber(ord.requiredSar)} SAR`,
+        description: `$${formatNumber(ord.orderUsd)} @ ${formatNumber(ord.usdRate)} · Req ${formatNumber(ord.requiredSar)} ${ord.effectiveSourceCurrency}`,
         methodOrDetail: `Status: ${ord.status}`,
         bdtAmount: ord.orderValueBdt,
         usdAmount: ord.orderUsd,
+        orderRef: ord,
+      });
+    }
+
+    for (const col of filteredUsdOrderPayments.filter((c) => c.customerId === pid)) {
+      const ord = usdOrders.find((o) => o.id === col.orderId);
+      timeline.push({
+        id: `col-${col.id}`,
+        sortTime: new Date(col.dateTime).getTime(),
+        dateTimeLabel: formatDateTime(col.dateTime),
+        type: 'USD Collection',
+        refCode: col.collectionCode,
+        description: `Collected for ${col.orderCode}${col.notes ? ` · ${col.notes}` : ''}`,
+        methodOrDetail: `${col.method} · ${col.accountName}`,
+        bdtAmount: col.amountBdt,
+        usdAmount: null,
         orderRef: ord,
       });
     }
@@ -832,6 +884,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     activeParty,
     filteredPurchases,
     filteredPayments,
+    filteredUsdOrderPayments,
     filteredAdvances,
     filteredUsdOrders,
     purchases,
@@ -879,11 +932,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           'Date',
           'Purchases',
           'Purchase BDT',
-          'Payments BDT',
+          'Supplier Paid BDT',
+          'USD Collected BDT',
           'USD Orders',
           'Order USD',
           'USD Sale BDT',
-          'SAR Cost BDT',
+          'Sourcing Cost BDT',
           'Company Expense BDT',
           'Est Net Profit BDT',
         ];
@@ -892,6 +946,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           r.purchaseCount,
           r.purchaseBdt,
           r.paymentBdt,
+          r.usdCollectedBdt,
           r.orderCount,
           r.orderUsd,
           r.orderValueBdt,
@@ -904,11 +959,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           'Month',
           'Purchases',
           'Purchase BDT',
-          'Payments BDT',
+          'Supplier Paid BDT',
+          'USD Collected BDT',
           'USD Orders',
           'Order USD',
           'USD Sale BDT',
-          'SAR Cost BDT',
+          'Sourcing Cost BDT',
           'Company Expense BDT',
           'Est Net Profit BDT',
         ];
@@ -917,6 +973,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           r.purchaseCount,
           r.purchaseBdt,
           r.paymentBdt,
+          r.usdCollectedBdt,
           r.orderCount,
           r.orderUsd,
           r.orderValueBdt,
@@ -957,11 +1014,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         'Order ID',
         'Order Date',
         'Buyer',
+        'Source Currency',
         'Order USD',
         'Delivered USD',
         'Pending USD',
         'Sale Value BDT',
-        'Est SAR Cost BDT',
+        'Est Sourcing Cost BDT',
         'Est Margin BDT',
         'Net Receivable BDT',
         'Status',
@@ -970,6 +1028,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         o.orderCode,
         o.orderDate,
         `"${o.customerName.replace(/"/g, '""')}"`,
+        o.effectiveSourceCurrency,
         o.orderUsd,
         o.deliveredUsd,
         o.remainingUsd,
@@ -1011,12 +1070,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         'Method',
         'Account No',
         'Opening Balance',
-        'Purchase Inflow',
-        'Advance Deposits',
+        'USD Inflow (+)',
+        'Advance Deposits (+)',
+        'Supplier Outflow (-)',
         'Customer Charges',
         'Transfers Net',
-        'Office Expenses',
-        'Company Expenses',
+        'Office Expenses (-)',
+        'Company Expenses (-)',
         'Closing Balance',
       ];
       rows = accounts.map((a) => [
@@ -1024,8 +1084,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         a.method,
         `"${a.accountNumber.replace(/"/g, '""')}"`,
         a.openingBalance,
-        a.totalInflowPrincipal,
+        a.totalUsdOrderCollections,
         a.totalAdvanceDeposits,
+        a.totalPurchaseOutflow,
         a.totalCustomerChargeCollected,
         a.totalTransfersIn - a.totalTransfersOut,
         a.totalExpensesOut,
@@ -1237,12 +1298,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </div>
 
             <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="text-xs text-slate-500">Payments Collected</div>
+              <div className="text-xs text-slate-500">USD Collected / Supplier Paid</div>
               <div className="text-lg font-bold font-mono tabular-nums text-emerald-700 mt-1">
-                {formatBdt(metrics.totalPaymentPrincipal)}
+                {formatBdt(metrics.totalUsdCollectedBdt)}
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5">
-                {filteredPayments.length} entries · Direct {formatBdt(metrics.totalDirectBuyerBdt)}
+                Sup. Paid: {formatBdt(metrics.totalPaymentPrincipal)} · Direct{' '}
+                {formatBdt(metrics.totalDirectBuyerBdt)}
               </div>
             </div>
 
@@ -1309,10 +1371,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         <th className="py-2.5 px-4 font-semibold">Date</th>
                         <th className="py-2.5 px-4 font-semibold text-right">Purchases</th>
                         <th className="py-2.5 px-4 font-semibold text-right">Purchase BDT</th>
-                        <th className="py-2.5 px-4 font-semibold text-right">Collected BDT</th>
+                        <th className="py-2.5 px-4 font-semibold text-right">Supplier Paid</th>
+                        <th className="py-2.5 px-4 font-semibold text-right">USD Collected</th>
                         <th className="py-2.5 px-4 font-semibold text-right">USD Orders</th>
                         <th className="py-2.5 px-4 font-semibold text-right">USD Sale BDT</th>
-                        <th className="py-2.5 px-4 font-semibold text-right">SAR Cost BDT</th>
+                        <th className="py-2.5 px-4 font-semibold text-right">Sourcing Cost</th>
                         <th className="py-2.5 px-4 font-semibold text-right">Net Profit BDT</th>
                       </tr>
                     </thead>
@@ -1336,8 +1399,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                           <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-900">
                             {formatBdt(row.purchaseBdt)}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700">
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-amber-700">
                             {formatBdt(row.paymentBdt)}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700">
+                            {formatBdt(row.usdCollectedBdt)}
                           </td>
                           <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
                             {row.orderCount} (${formatNumber(row.orderUsd)})
@@ -1382,10 +1448,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       <th className="py-2.5 px-4 font-semibold">Month</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Purchases</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Purchase BDT</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">Collected BDT</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Supplier Paid</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">USD Collected</th>
                       <th className="py-2.5 px-4 font-semibold text-right">USD Sold</th>
                       <th className="py-2.5 px-4 font-semibold text-right">USD Sale BDT</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">SAR Cost BDT</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Sourcing Cost</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Company Exp</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Net Profit BDT</th>
                     </tr>
@@ -1409,8 +1476,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-900">
                           {formatBdt(row.purchaseBdt)}
                         </td>
-                        <td className="py-2.5 px-4 text-right font-mono tabular-nums text-emerald-700">
+                        <td className="py-2.5 px-4 text-right font-mono tabular-nums text-amber-700">
                           {formatBdt(row.paymentBdt)}
+                        </td>
+                        <td className="py-2.5 px-4 text-right font-mono tabular-nums text-emerald-700">
+                          {formatBdt(row.usdCollectedBdt)}
                         </td>
                         <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-700">
                           ${formatNumber(row.orderUsd)}
@@ -1443,8 +1513,11 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       <td className="py-3 px-4 text-right font-mono tabular-nums">
                         {formatBdt(metrics.totalPurchaseBdt)}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700">
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-amber-700">
                         {formatBdt(metrics.totalPaymentPrincipal)}
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700">
+                        {formatBdt(metrics.totalUsdCollectedBdt)}
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums">
                         ${formatNumber(metrics.totalOrderUsd)}
@@ -1665,12 +1738,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             </div>
 
             <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="text-xs text-slate-500">SAR Sourcing + Operating Exp</div>
+              <div className="text-xs text-slate-500">Sourcing + Operating Exp</div>
               <div className="text-lg font-bold font-mono tabular-nums text-slate-900 mt-1">
                 {formatBdt(metrics.totalOrderCostBdt + metrics.totalOperatingExpense)}
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5">
-                SAR Cost: {formatBdt(metrics.totalOrderCostBdt)} · Exp:{' '}
+                Sourcing Cost: {formatBdt(metrics.totalOrderCostBdt)} · Exp:{' '}
                 {formatBdt(metrics.totalOperatingExpense)}
               </div>
             </div>
@@ -1708,7 +1781,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   Order-Wise Profit &amp; Margin Report (অর্ডার-ভিত্তিক লাভ-ক্ষতি)
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Sale Value (USD × Rate) minus SAR Sourcing Cost (Required SAR × SAR Rate)
+                  Sale Value (USD × Rate) minus Foreign Currency Sourcing Cost
                 </p>
               </div>
               <span className="text-xs font-mono text-slate-500">
@@ -1729,8 +1802,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       <th className="py-2.5 px-4 font-semibold">Buyer</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Order USD</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Sale Value</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">Est. SAR Cost</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">Linked SAR Cost</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Est. Sourcing Cost</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Linked Cost</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Est. Profit</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Margin %</th>
                       <th className="py-2.5 px-4 font-semibold">Status</th>
@@ -1831,7 +1904,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       <th className="py-2.5 px-4 font-semibold text-right">Delivered $</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Pending $</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Advance Adj.</th>
-                      <th className="py-2.5 px-4 font-semibold text-right">Direct Paid</th>
+                      <th className="py-2.5 px-4 font-semibold text-right">Collected / Direct</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Net Receivable</th>
                     </tr>
                   </thead>
@@ -1865,7 +1938,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                           {formatBdt(ord.advanceAdjustedBdt)}
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums text-teal-700">
-                          {formatBdt(ord.directSettledBdt)}
+                          {formatBdt(ord.directCollectedBdt + ord.directSettledBdt)}
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-slate-900">
                           {formatBdt(ord.netOrderReceivableBdt)}
@@ -1886,7 +1959,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                   Direct Buyer → Seller Settlement Report (ডিরেক্ট বায়ার পেমেন্ট)
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  SAR purchase payments settled directly by USD buyers to currency sellers
+                  Foreign currency purchase payments settled directly by USD buyers to currency suppliers
                 </p>
               </div>
               <span className="text-xs font-mono font-semibold text-teal-700 tabular-nums">
@@ -1904,10 +1977,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     <tr className="border-b border-slate-200 bg-slate-50/80 text-slate-600">
                       <th className="py-2.5 px-4 font-semibold">Pay Code</th>
                       <th className="py-2.5 px-4 font-semibold">Date &amp; Time</th>
-                      <th className="py-2.5 px-4 font-semibold">SAR Purchase</th>
-                      <th className="py-2.5 px-4 font-semibold">Currency Seller</th>
+                      <th className="py-2.5 px-4 font-semibold">Currency Purchase</th>
+                      <th className="py-2.5 px-4 font-semibold">Currency Supplier</th>
                       <th className="py-2.5 px-4 font-semibold">USD Buyer (Payer)</th>
-                      <th className="py-2.5 px-4 font-semibold">Adjustment Target</th>
+                      <th className="py-2.5 px-4 font-semibold">Adjustment Target &amp; Channel</th>
                       <th className="py-2.5 px-4 font-semibold text-right">Amount BDT</th>
                     </tr>
                   </thead>
@@ -1933,6 +2006,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                           {pay.directSettlementTarget === 'usd_order' && pay.linkedUsdOrderCode
                             ? `USD Order ${pay.linkedUsdOrderCode}`
                             : 'Buyer Advance Credit'}
+                          {pay.directChannel ? ` · via ${pay.directChannel}` : ''}
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-emerald-700">
                           {formatBdt(pay.amount)}
@@ -2147,8 +2221,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                     <th className="py-2.5 px-4 font-semibold">Method</th>
                     <th className="py-2.5 px-4 font-semibold">Account No.</th>
                     <th className="py-2.5 px-4 font-semibold text-right">Opening</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Purchase Inflow</th>
-                    <th className="py-2.5 px-4 font-semibold text-right">Advance Dep.</th>
+                    <th className="py-2.5 px-4 font-semibold text-right">USD Inflow (+)</th>
+                    <th className="py-2.5 px-4 font-semibold text-right">Advance Dep. (+)</th>
+                    <th className="py-2.5 px-4 font-semibold text-right">Supplier Outflow (-)</th>
                     <th className="py-2.5 px-4 font-semibold text-right">Cust. Charges</th>
                     <th className="py-2.5 px-4 font-semibold text-right">Transfers Net</th>
                     <th className="py-2.5 px-4 font-semibold text-right">Office Exp.</th>
@@ -2170,10 +2245,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                           {formatBdt(acc.openingBalance)}
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700">
-                          {formatBdt(acc.totalInflowPrincipal)}
+                          {formatBdt(acc.totalUsdOrderCollections)}
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums text-teal-700">
                           {formatBdt(acc.totalAdvanceDeposits)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-amber-700">
+                          {formatBdt(acc.totalPurchaseOutflow)}
                         </td>
                         <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-700">
                           {formatBdt(acc.totalCustomerChargeCollected)}
@@ -2211,10 +2289,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       {formatBdt(accountTotals.opening)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700">
-                      {formatBdt(accountTotals.inflow)}
+                      {formatBdt(accountTotals.usdInflow)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums text-teal-700">
                       {formatBdt(accountTotals.advances)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-amber-700">
+                      {formatBdt(accountTotals.purchaseOutflow)}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums">
                       {formatBdt(accountTotals.custCharges)}
@@ -2550,7 +2631,8 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                             item.type === 'Purchase'
                               ? 'text-slate-900'
                               : item.type === 'Payment (Own)' ||
-                                  item.type === 'Advance Deposit'
+                                  item.type === 'Advance Deposit' ||
+                                  item.type === 'USD Collection'
                                 ? 'text-emerald-700'
                                 : item.type === 'Paid for Other / Direct'
                                   ? 'text-teal-700'

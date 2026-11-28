@@ -17,9 +17,12 @@ import type {
   DatabaseState,
   DayCloseAccountSnapshot,
   DayCloseRecord,
+  DeskRole,
   DirectSettlementTarget,
+  ExpectedPaymentPlan,
   MasterCurrency,
   OfficeExpense,
+  PartyType,
   Payment,
   PaymentAccount,
   PaymentChargeMode,
@@ -29,6 +32,7 @@ import type {
   UsdDelivery,
   UsdOrder,
   UsdOrderAdvanceAdjustment,
+  UsdOrderPayment,
   UsdOrderStatus,
 } from './src/types.ts';
 
@@ -63,11 +67,14 @@ function createSeedUsdOrders(now: Date): UsdOrder[] {
       customerId: 'cust_rahim',
       orderUsd: 1000,
       usdRate: 122.5,
+      sourceCurrency: 'SAR',
       requiredSar: 3750,
       sarRate: 32.1,
       totalCostBdt: 120375,
+      expectedPaymentPlan: 'DirectBuyer',
       notes: '1,000 USD ordered — 700 USD delivered, 300 USD remaining due',
       status: 'Processing',
+      createdBy: 'Admin Desk',
       createdAt: isoAt(0, 9, 30),
       updatedAt: isoAt(0, 11, 0),
     },
@@ -78,11 +85,14 @@ function createSeedUsdOrders(now: Date): UsdOrder[] {
       customerId: 'cust_salman',
       orderUsd: 1500,
       usdRate: 122.8,
-      requiredSar: 5625,
-      sarRate: 32.15,
-      totalCostBdt: 180843.75,
-      notes: 'Sourcing USD via Riyadh SAR swap desk',
+      sourceCurrency: 'AED',
+      requiredSar: 5505,
+      sarRate: 32.95,
+      totalCostBdt: 181389.75,
+      expectedPaymentPlan: 'Bank',
+      notes: 'Sourcing USD via Dubai Dirham (AED) swap desk',
       status: 'Processing',
+      createdBy: 'Admin Desk',
       createdAt: isoAt(0, 10, 15),
       updatedAt: isoAt(0, 11, 5),
     },
@@ -93,14 +103,17 @@ function createSeedUsdOrders(now: Date): UsdOrder[] {
       customerId: 'cust_nadia',
       orderUsd: 800,
       usdRate: 122.0,
+      sourceCurrency: 'SAR',
       requiredSar: 3000,
       sarRate: 31.9,
       totalCostBdt: 95700,
+      expectedPaymentPlan: 'Mixed',
       notes: 'Delivered USD to buyer after SAR conversion',
       status: 'Completed',
       completionDate: dateOnly(-1),
       completedBy: 'Tariqul Islam',
       completionTime: isoAt(-1, 16, 40),
+      createdBy: 'Admin Desk',
       createdAt: isoAt(-1, 10, 0),
       updatedAt: isoAt(-1, 16, 40),
     },
@@ -111,15 +124,18 @@ function createSeedUsdOrders(now: Date): UsdOrder[] {
       customerId: 'cust_karim',
       orderUsd: 500,
       usdRate: 121.5,
+      sourceCurrency: 'SAR',
       requiredSar: 1875,
       sarRate: 32.2,
       totalCostBdt: 60375,
+      expectedPaymentPlan: 'Cash',
       notes: 'Rate moved before lock-in',
       status: 'Cancelled',
       cancellationDate: dateOnly(-1),
       cancelledBy: 'Buyer',
       cancellationReason: 'Exchange rate changed',
       cancellationRemarks: 'Buyer requested hold until next week',
+      createdBy: 'Admin Desk',
       createdAt: isoAt(-1, 12, 20),
       updatedAt: isoAt(-1, 14, 10),
     },
@@ -214,29 +230,42 @@ function createSeedStaffMembers(now: Date): StaffMember[] {
   const iso = now.toISOString();
   return [
     {
-      id: 'stf_001',
+      id: 'stf_003',
       code: 'STF-001',
+      name: 'Admin Desk (Owner)',
+      role: 'Owner / Full Access',
+      deskRole: 'owner',
+      phone: '',
+      active: true,
+      createdAt: iso,
+    },
+    {
+      id: 'stf_001',
+      code: 'STF-002',
       name: 'Tariqul Islam',
-      role: 'Operator',
+      role: 'Currency Desk (SAR / AED)',
+      deskRole: 'currency_desk',
       phone: '+880 1712-000111',
       active: true,
       createdAt: iso,
     },
     {
-      id: 'stf_002',
-      code: 'STF-002',
-      name: 'Mahmudul Hasan',
-      role: 'Cashier',
-      phone: '+880 1812-000222',
+      id: 'stf_004',
+      code: 'STF-003',
+      name: 'Nusrat Jahan',
+      role: 'USD Order Desk',
+      deskRole: 'usd_desk',
+      phone: '+880 1912-000333',
       active: true,
       createdAt: iso,
     },
     {
-      id: 'stf_003',
-      code: 'STF-003',
-      name: 'Admin Desk',
-      role: 'Manager',
-      phone: '',
+      id: 'stf_002',
+      code: 'STF-004',
+      name: 'Mahmudul Hasan',
+      role: 'Payment & Settlement Desk',
+      deskRole: 'payment_desk',
+      phone: '+880 1812-000222',
       active: true,
       createdAt: iso,
     },
@@ -248,13 +277,6 @@ function createSeedCurrencies(defaultRates: Record<string, number>): MasterCurre
     { code: 'SAR', name: 'Saudi Riyal', defaultRateBdt: defaultRates.SAR ?? 33.5, usdConversionRate: 3.75, active: true },
     { code: 'USD', name: 'US Dollar', defaultRateBdt: defaultRates.USD ?? 121.0, usdConversionRate: 1, active: true },
     { code: 'AED', name: 'UAE Dirham', defaultRateBdt: defaultRates.AED ?? 32.95, usdConversionRate: 3.67, active: true },
-    { code: 'EUR', name: 'Euro', defaultRateBdt: defaultRates.EUR ?? 131.5, active: true },
-    { code: 'GBP', name: 'British Pound', defaultRateBdt: defaultRates.GBP ?? 154.0, active: true },
-    { code: 'MYR', name: 'Malaysian Ringgit', defaultRateBdt: defaultRates.MYR ?? 27.2, active: true },
-    { code: 'SGD', name: 'Singapore Dollar', defaultRateBdt: defaultRates.SGD ?? 90.4, active: true },
-    { code: 'QAR', name: 'Qatari Riyal', defaultRateBdt: defaultRates.QAR ?? 33.2, usdConversionRate: 3.64, active: true },
-    { code: 'KWD', name: 'Kuwaiti Dinar', defaultRateBdt: defaultRates.KWD ?? 394.0, active: true },
-    { code: 'OMR', name: 'Omani Rial', defaultRateBdt: defaultRates.OMR ?? 314.0, active: true },
   ];
 }
 
@@ -318,13 +340,6 @@ function createSeedState(): DatabaseState {
     SAR: 33.5,
     USD: 121.0,
     AED: 32.95,
-    EUR: 131.5,
-    GBP: 154.0,
-    MYR: 27.2,
-    SGD: 90.4,
-    QAR: 33.2,
-    KWD: 394.0,
-    OMR: 314.0,
   };
 
   const customers: Customer[] = [
@@ -332,15 +347,17 @@ function createSeedState(): DatabaseState {
       id: 'cust_rahim',
       code: 'CUST-001',
       name: 'রহিম (Rahim)',
+      partyType: 'Both',
       phone: '+880 1711-234567',
       address: 'Motijheel Commercial Area, Dhaka',
-      notes: 'Regular SAR & USD buyer',
+      notes: 'Regular SAR supplier & USD buyer',
       createdAt: yesterdayIso(9),
     },
     {
       id: 'cust_karim',
       code: 'CUST-002',
       name: 'করিম (Karim)',
+      partyType: 'Both',
       phone: '+880 1819-876543',
       address: 'Gulshan-1, Dhaka',
       notes: 'Often settles third-party wallet payments',
@@ -350,18 +367,20 @@ function createSeedState(): DatabaseState {
       id: 'cust_salman',
       code: 'CUST-003',
       name: 'সালমান (Salman)',
+      partyType: 'Both',
       phone: '+880 1912-345678',
       address: 'Agrabad, Chattogram',
-      notes: 'Corporate AED remittances',
+      notes: 'Dubai AED supplier & corporate USD buyer',
       createdAt: yesterdayIso(10),
     },
     {
       id: 'cust_nadia',
       code: 'CUST-004',
       name: 'নাদিয়া (Nadia)',
+      partyType: 'Both',
       phone: '+880 1614-998877',
       address: 'Banani, Dhaka',
-      notes: 'EUR & GBP client',
+      notes: 'SAR & AED client',
       createdAt: yesterdayIso(11),
     },
   ];
@@ -471,13 +490,13 @@ function createSeedState(): DatabaseState {
       txCode: 'CP-005',
       dateTime: yesterdayIso(16),
       customerId: 'cust_nadia',
-      currency: 'EUR',
-      exchangeRate: 131.5,
-      currencyAmount: 400,
-      currencyValueBdt: 52600,
-      purchaseCharge: 350,
+      currency: 'AED',
+      exchangeRate: 32.95,
+      currencyAmount: 1600,
+      currencyValueBdt: 52720,
+      purchaseCharge: 230,
       totalBdt: 52950,
-      notes: 'EUR travel allocation',
+      notes: 'AED trade batch',
       createdAt: yesterdayIso(16),
     },
   ];
@@ -574,6 +593,7 @@ function createSeedState(): DatabaseState {
   const usdDeliveries = createSeedDeliveries(now);
   const advances = createSeedAdvances(now);
   const usdOrderAdjustments: UsdOrderAdvanceAdjustment[] = [];
+  const usdOrderPayments: UsdOrderPayment[] = [];
   const transfers: AccountTransfer[] = [];
   const expenses: OfficeExpense[] = [];
   const dayCloses: DayCloseRecord[] = [];
@@ -603,6 +623,7 @@ function createSeedState(): DatabaseState {
     usdOrders,
     usdDeliveries,
     usdOrderAdjustments,
+    usdOrderPayments,
     transfers,
     expenses,
     dayCloses,
@@ -636,6 +657,7 @@ function readDb(): DatabaseState {
       !Array.isArray(parsed.usdDeliveries) ||
       !Array.isArray(parsed.advances) ||
       !Array.isArray(parsed.usdOrderAdjustments) ||
+      !Array.isArray(parsed.usdOrderPayments) ||
       !Array.isArray(parsed.transfers) ||
       !Array.isArray(parsed.expenses) ||
       !Array.isArray(parsed.dayCloses) ||
@@ -664,6 +686,9 @@ function readDb(): DatabaseState {
         usdOrderAdjustments: Array.isArray(parsed.usdOrderAdjustments)
           ? parsed.usdOrderAdjustments
           : [],
+        usdOrderPayments: Array.isArray(parsed.usdOrderPayments)
+          ? parsed.usdOrderPayments
+          : [],
         transfers: Array.isArray(parsed.transfers) ? parsed.transfers : [],
         expenses: Array.isArray(parsed.expenses) ? parsed.expenses : [],
         dayCloses: Array.isArray(parsed.dayCloses) ? parsed.dayCloses : [],
@@ -685,10 +710,37 @@ function readDb(): DatabaseState {
           : createSeedChargePresets(),
         settings: activeSettings,
       };
+      migrated.staffMembers = migrated.staffMembers.map((s) => {
+        if (s.deskRole) return s;
+        const lower = `${s.role} ${s.name}`.toLowerCase();
+        const inferred: DeskRole = lower.includes('owner') || lower.includes('admin')
+          ? 'owner'
+          : lower.includes('cash') || lower.includes('payment')
+            ? 'payment_desk'
+            : lower.includes('usd') || lower.includes('dollar')
+              ? 'usd_desk'
+              : 'currency_desk';
+        return { ...s, deskRole: inferred };
+      });
       fs.writeFileSync(DB_FILE, JSON.stringify(migrated, null, 2), 'utf-8');
       return migrated;
     }
-    return parsed as DatabaseState;
+    const existing = parsed as DatabaseState;
+    if (Array.isArray(existing.staffMembers)) {
+      existing.staffMembers = existing.staffMembers.map((s) => {
+        if (s.deskRole) return s;
+        const lower = `${s.role} ${s.name}`.toLowerCase();
+        const inferred: DeskRole = lower.includes('owner') || lower.includes('admin')
+          ? 'owner'
+          : lower.includes('cash') || lower.includes('payment')
+            ? 'payment_desk'
+            : lower.includes('usd') || lower.includes('dollar')
+              ? 'usd_desk'
+              : 'currency_desk';
+        return { ...s, deskRole: inferred };
+      });
+    }
+    return existing;
   } catch {
     const seed = createSeedState();
     fs.writeFileSync(DB_FILE, JSON.stringify(seed, null, 2), 'utf-8');
@@ -738,9 +790,12 @@ function getUsdOrderRemainingReceivable(db: DatabaseState, orderId: string): num
         p.linkedUsdOrderId === order.id,
     )
     .reduce((s, p) => s + p.amount, 0);
+  const directCollected = (db.usdOrderPayments ?? [])
+    .filter((c) => c.orderId === order.id)
+    .reduce((s, c) => s + c.amountBdt, 0);
   return Math.max(
     0,
-    Math.round((orderValueBdt - advanceAdjusted - directSettled) * 100) / 100,
+    Math.round((orderValueBdt - advanceAdjusted - directSettled - directCollected) * 100) / 100,
   );
 }
 
@@ -748,7 +803,15 @@ function writeDb(state: DatabaseState): void {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
-  fs.writeFileSync(DB_FILE, JSON.stringify(state, null, 2), 'utf-8');
+  const tmpFile = `${DB_FILE}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(state, null, 2), 'utf-8');
+  fs.renameSync(tmpFile, DB_FILE);
+}
+
+function getActor(req: express.Request): string {
+  const raw = req.header('x-staff-actor') ?? '';
+  const cleaned = raw.replace(/[\r\n\t]/g, ' ').trim().slice(0, 60);
+  return cleaned || 'Operator';
 }
 
 function nextCode(prefix: string, existingCodes: string[]): string {
@@ -793,15 +856,15 @@ function appendAudit(
 function getAccountLiveBalance(db: DatabaseState, accountId: string): number {
   const acc = db.accounts.find((a) => a.id === accountId);
   if (!acc) return 0;
-  const inflowPrincipal = db.payments
-    .filter((p) => p.accountId === acc.id)
-    .reduce((s, p) => s + p.amount, 0);
+  const usdOrderCollections = (db.usdOrderPayments ?? [])
+    .filter((c) => c.accountId === acc.id)
+    .reduce((s, c) => s + c.amountBdt, 0);
   const advanceDeposits = (db.advances ?? [])
     .filter((a) => a.accountId === acc.id)
     .reduce((s, a) => s + a.amount, 0);
-  const custCharges = db.payments
-    .filter((p) => p.accountId === acc.id && p.chargeMode === 'customer')
-    .reduce((s, p) => s + p.charge, 0);
+  const purchaseOutflow = db.payments
+    .filter((p) => p.accountId === acc.id)
+    .reduce((s, p) => s + p.amount, 0);
   const compExpense = db.payments
     .filter((p) => p.accountId === acc.id && p.chargeMode === 'company_expense')
     .reduce((s, p) => s + p.charge, 0);
@@ -818,10 +881,10 @@ function getAccountLiveBalance(db: DatabaseState, accountId: string): number {
   return (
     Math.round(
       (acc.openingBalance +
-        inflowPrincipal +
+        usdOrderCollections +
         advanceDeposits +
-        custCharges +
         transfersIn -
+        purchaseOutflow -
         compExpense -
         transfersOut -
         expensesOut +
@@ -852,8 +915,9 @@ async function startServer(): Promise<void> {
 
   app.post('/api/customers', (req, res) => {
     const db = readDb();
-    const { name, phone, address, notes } = req.body as {
+    const { name, partyType, phone, address, notes } = req.body as {
       name?: string;
+      partyType?: PartyType;
       phone?: string;
       address?: string;
       notes?: string;
@@ -864,6 +928,11 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    const validPartyType: PartyType =
+      partyType === 'Supplier' || partyType === 'UsdBuyer' || partyType === 'Both'
+        ? partyType
+        : 'Both';
+
     const customer: Customer = {
       id: generateId('cust'),
       code: nextCode(
@@ -871,6 +940,7 @@ async function startServer(): Promise<void> {
         db.customers.map((c) => c.code),
       ),
       name: name.trim(),
+      partyType: validPartyType,
       phone: (phone ?? '').trim(),
       address: (address ?? '').trim(),
       notes: (notes ?? '').trim(),
@@ -889,8 +959,9 @@ async function startServer(): Promise<void> {
       res.status(404).json({ error: 'Customer not found.' });
       return;
     }
-    const { name, phone, address, notes } = req.body as {
+    const { name, partyType, phone, address, notes } = req.body as {
       name?: string;
+      partyType?: PartyType;
       phone?: string;
       address?: string;
       notes?: string;
@@ -900,9 +971,15 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    const validPartyType: PartyType =
+      partyType === 'Supplier' || partyType === 'UsdBuyer' || partyType === 'Both'
+        ? partyType
+        : db.customers[idx].partyType ?? 'Both';
+
     db.customers[idx] = {
       ...db.customers[idx],
       name: name.trim(),
+      partyType: validPartyType,
       phone: (phone ?? '').trim(),
       address: (address ?? '').trim(),
       notes: (notes ?? '').trim(),
@@ -961,6 +1038,8 @@ async function startServer(): Promise<void> {
         accountId: string;
         directSettlementTarget?: DirectSettlementTarget;
         linkedUsdOrderId?: string;
+        directChannel?: 'Cash' | 'Bank' | 'Wallet';
+        directReference?: string;
         amount: number;
         charge: number;
         notes?: string;
@@ -1009,6 +1088,7 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    const actor = getActor(req);
     const purchaseDate = body.dateTime ? new Date(body.dateTime).toISOString() : new Date().toISOString();
     const purchase: Purchase = {
       id: generateId('pur'),
@@ -1026,6 +1106,7 @@ async function startServer(): Promise<void> {
       totalBdt,
       ...(linkedPurchaseOrderId ? { linkedUsdOrderId: linkedPurchaseOrderId } : {}),
       notes: (body.notes ?? '').trim(),
+      createdBy: actor,
       createdAt: new Date().toISOString(),
     };
 
@@ -1129,6 +1210,16 @@ async function startServer(): Promise<void> {
         ...createdPayments.map((p) => p.paymentCode),
       ]);
 
+      const directChannel =
+        resolvedMethod === 'DirectBuyer' &&
+        (item.directChannel === 'Cash' ||
+          item.directChannel === 'Bank' ||
+          item.directChannel === 'Wallet')
+          ? item.directChannel
+          : undefined;
+      const directReference =
+        resolvedMethod === 'DirectBuyer' ? (item.directReference ?? '').trim() : '';
+
       createdPayments.push({
         id: generateId('pay'),
         paymentCode: payCode,
@@ -1140,11 +1231,14 @@ async function startServer(): Promise<void> {
         accountId: resolvedAccountId,
         ...(resolvedTarget ? { directSettlementTarget: resolvedTarget } : {}),
         ...(resolvedOrderId ? { linkedUsdOrderId: resolvedOrderId } : {}),
+        ...(directChannel ? { directChannel } : {}),
+        ...(directReference ? { directReference } : {}),
         amount,
         charge,
         chargeMode,
         totalPayment,
         notes: (item.notes ?? '').trim(),
+        createdBy: actor,
         createdAt: new Date().toISOString(),
       });
     }
@@ -1156,7 +1250,7 @@ async function startServer(): Promise<void> {
       'PURCHASE_CREATED',
       'Purchase',
       purchase.txCode,
-      'Operator',
+      actor,
       `${buyer.name} · ${purchase.currencyAmount} ${purchase.currency} @ ${purchase.exchangeRate} (Total ৳${purchase.totalBdt})`,
     );
     writeDb(db);
@@ -1166,6 +1260,7 @@ async function startServer(): Promise<void> {
 
   app.post('/api/payments', (req, res) => {
     const db = readDb();
+    const actor = getActor(req);
     const body = req.body as {
       purchaseId?: string;
       dateTime?: string;
@@ -1175,6 +1270,8 @@ async function startServer(): Promise<void> {
       accountId?: string;
       directSettlementTarget?: DirectSettlementTarget;
       linkedUsdOrderId?: string;
+      directChannel?: 'Cash' | 'Bank' | 'Wallet';
+      directReference?: string;
       amount?: number;
       charge?: number;
       notes?: string;
@@ -1276,6 +1373,16 @@ async function startServer(): Promise<void> {
       resolvedAccountId = account.id;
     }
 
+    const directChannel =
+      resolvedMethod === 'DirectBuyer' &&
+      (body.directChannel === 'Cash' ||
+        body.directChannel === 'Bank' ||
+        body.directChannel === 'Wallet')
+        ? body.directChannel
+        : undefined;
+    const directReference =
+      resolvedMethod === 'DirectBuyer' ? (body.directReference ?? '').trim() : '';
+
     const payment: Payment = {
       id: generateId('pay'),
       paymentCode: nextCode(
@@ -1290,11 +1397,14 @@ async function startServer(): Promise<void> {
       accountId: resolvedAccountId,
       ...(resolvedTarget ? { directSettlementTarget: resolvedTarget } : {}),
       ...(resolvedOrderId ? { linkedUsdOrderId: resolvedOrderId } : {}),
+      ...(directChannel ? { directChannel } : {}),
+      ...(directReference ? { directReference } : {}),
       amount,
       charge,
       chargeMode,
       totalPayment,
       notes: (body.notes ?? '').trim(),
+      createdBy: actor,
       createdAt: new Date().toISOString(),
     };
 
@@ -1304,8 +1414,8 @@ async function startServer(): Promise<void> {
       'PAYMENT_RECORDED',
       'Payment',
       payment.paymentCode,
-      'Cashier',
-      `${payment.method} ৳${payment.amount} on ${purchase.txCode}`,
+      actor,
+      `${payment.method}${directChannel ? ` (${directChannel})` : ''} ৳${payment.amount} on ${purchase.txCode}`,
     );
     writeDb(db);
     res.status(201).json({ payment, state: db });
@@ -1337,6 +1447,7 @@ async function startServer(): Promise<void> {
       return;
     }
 
+    const actor = getActor(req);
     const advance: CustomerAdvance = {
       id: generateId('adv'),
       advanceCode: nextCode(
@@ -1349,6 +1460,7 @@ async function startServer(): Promise<void> {
       accountId: account.id,
       amount: Math.round((amount + Number.EPSILON) * 100) / 100,
       notes: (body.notes ?? '').trim(),
+      createdBy: actor,
       createdAt: new Date().toISOString(),
     };
 
@@ -1358,7 +1470,7 @@ async function startServer(): Promise<void> {
       'ADVANCE_DEPOSITED',
       'Advance',
       advance.advanceCode,
-      'Cashier',
+      actor,
       `${customer.name} deposited ৳${advance.amount} into ${account.name}`,
     );
     writeDb(db);
@@ -1367,14 +1479,17 @@ async function startServer(): Promise<void> {
 
   app.post('/api/usd-orders', (req, res) => {
     const db = readDb();
+    const actor = getActor(req);
     const body = req.body as {
       orderDate?: string;
       customerId?: string;
       orderUsd?: number;
       usdRate?: number;
+      sourceCurrency?: CurrencyCode;
       requiredSar?: number;
       sarRate?: number;
       totalCostBdt?: number;
+      expectedPaymentPlan?: ExpectedPaymentPlan;
       notes?: string;
       status?: UsdOrderStatus;
     };
@@ -1390,6 +1505,15 @@ async function startServer(): Promise<void> {
     const requiredSar = Number(body.requiredSar);
     const sarRate = Number(body.sarRate);
     const totalCostBdt = Number(body.totalCostBdt);
+    const sourceCurrency = (body.sourceCurrency ?? 'SAR').trim().toUpperCase() || 'SAR';
+    const expectedPaymentPlan: ExpectedPaymentPlan =
+      body.expectedPaymentPlan === 'Cash' ||
+      body.expectedPaymentPlan === 'Bank' ||
+      body.expectedPaymentPlan === 'Wallet' ||
+      body.expectedPaymentPlan === 'DirectBuyer' ||
+      body.expectedPaymentPlan === 'Mixed'
+        ? body.expectedPaymentPlan
+        : 'Mixed';
 
     if (!Number.isFinite(orderUsd) || orderUsd <= 0) {
       res.status(400).json({ error: 'Order USD must be greater than 0.' });
@@ -1400,11 +1524,11 @@ async function startServer(): Promise<void> {
       return;
     }
     if (!Number.isFinite(requiredSar) || requiredSar < 0) {
-      res.status(400).json({ error: 'Required SAR cannot be negative.' });
+      res.status(400).json({ error: `Required ${sourceCurrency} cannot be negative.` });
       return;
     }
     if (!Number.isFinite(sarRate) || sarRate < 0) {
-      res.status(400).json({ error: 'SAR Rate (BDT) cannot be negative.' });
+      res.status(400).json({ error: `${sourceCurrency} Rate (BDT) cannot be negative.` });
       return;
     }
     if (!Number.isFinite(totalCostBdt) || totalCostBdt < 0) {
@@ -1426,11 +1550,14 @@ async function startServer(): Promise<void> {
       customerId: customer.id,
       orderUsd,
       usdRate,
+      sourceCurrency,
       requiredSar,
       sarRate,
       totalCostBdt: Math.round((totalCostBdt + Number.EPSILON) * 100) / 100,
+      expectedPaymentPlan,
       notes: (body.notes ?? '').trim(),
       status: initialStatus,
+      createdBy: actor,
       createdAt: nowIso,
       updatedAt: nowIso,
     };
@@ -1441,8 +1568,8 @@ async function startServer(): Promise<void> {
       'USD_ORDER_CREATED',
       'USD Order',
       order.orderCode,
-      'Operator',
-      `${customer.name} ordered $${order.orderUsd} @ ৳${order.usdRate} (Req ${order.requiredSar} SAR)`,
+      actor,
+      `${customer.name} ordered $${order.orderUsd} @ ৳${order.usdRate} (Src ${order.requiredSar} ${sourceCurrency} · Plan: ${expectedPaymentPlan})`,
     );
     writeDb(db);
     res.status(201).json({ order, state: db });
@@ -1461,9 +1588,11 @@ async function startServer(): Promise<void> {
       customerId?: string;
       orderUsd?: number;
       usdRate?: number;
+      sourceCurrency?: CurrencyCode;
       requiredSar?: number;
       sarRate?: number;
       totalCostBdt?: number;
+      expectedPaymentPlan?: ExpectedPaymentPlan;
       notes?: string;
     };
 
@@ -1478,6 +1607,17 @@ async function startServer(): Promise<void> {
     const requiredSar = Number(body.requiredSar);
     const sarRate = Number(body.sarRate);
     const totalCostBdt = Number(body.totalCostBdt);
+    const sourceCurrency =
+      (body.sourceCurrency ?? db.usdOrders[idx].sourceCurrency ?? 'SAR').trim().toUpperCase() ||
+      'SAR';
+    const expectedPaymentPlan: ExpectedPaymentPlan =
+      body.expectedPaymentPlan === 'Cash' ||
+      body.expectedPaymentPlan === 'Bank' ||
+      body.expectedPaymentPlan === 'Wallet' ||
+      body.expectedPaymentPlan === 'DirectBuyer' ||
+      body.expectedPaymentPlan === 'Mixed'
+        ? body.expectedPaymentPlan
+        : db.usdOrders[idx].expectedPaymentPlan ?? 'Mixed';
 
     if (!Number.isFinite(orderUsd) || orderUsd <= 0 || !Number.isFinite(usdRate) || usdRate <= 0) {
       res.status(400).json({ error: 'Order USD and USD Rate must be greater than 0.' });
@@ -1491,7 +1631,7 @@ async function startServer(): Promise<void> {
       !Number.isFinite(totalCostBdt) ||
       totalCostBdt < 0
     ) {
-      res.status(400).json({ error: 'SAR and Cost values cannot be negative.' });
+      res.status(400).json({ error: 'Source currency and Cost values cannot be negative.' });
       return;
     }
 
@@ -1501,9 +1641,11 @@ async function startServer(): Promise<void> {
       customerId: customer.id,
       orderUsd,
       usdRate,
+      sourceCurrency,
       requiredSar,
       sarRate,
       totalCostBdt: Math.round((totalCostBdt + Number.EPSILON) * 100) / 100,
+      expectedPaymentPlan,
       notes: (body.notes ?? '').trim(),
       updatedAt: new Date().toISOString(),
     };
@@ -1769,8 +1911,96 @@ async function startServer(): Promise<void> {
     };
 
     db.usdOrderAdjustments.push(adjustment);
+    appendAudit(
+      db,
+      'USD_ADVANCE_ADJUSTED',
+      'USD Order',
+      order.orderCode,
+      getActor(req),
+      `Adjusted ৳${adjustment.amountBdt} from buyer advance`,
+    );
     writeDb(db);
     res.status(201).json({ adjustment, state: db });
+  });
+
+  app.post('/api/usd-orders/:id/payments', (req, res) => {
+    const db = readDb();
+    const actor = getActor(req);
+    const order = db.usdOrders.find((o) => o.id === req.params.id);
+    if (!order) {
+      res.status(404).json({ error: 'USD order not found.' });
+      return;
+    }
+    if (order.status === 'Cancelled') {
+      res.status(400).json({ error: 'Cannot collect payment on a cancelled order.' });
+      return;
+    }
+
+    const body = req.body as {
+      dateTime?: string;
+      accountId?: string;
+      amountBdt?: number;
+      charge?: number;
+      notes?: string;
+    };
+
+    const account = db.accounts.find((a) => a.id === body.accountId);
+    if (!account) {
+      res.status(400).json({ error: 'Valid Cash, Bank, or Wallet account is required.' });
+      return;
+    }
+
+    const amountBdt = Number(body.amountBdt);
+    const charge = Number(body.charge ?? 0);
+    if (!Number.isFinite(amountBdt) || amountBdt <= 0) {
+      res.status(400).json({ error: 'Collection amount must be greater than 0.' });
+      return;
+    }
+    if (!Number.isFinite(charge) || charge < 0) {
+      res.status(400).json({ error: 'Charge cannot be negative.' });
+      return;
+    }
+
+    const remainingReceivable = getUsdOrderRemainingReceivable(db, order.id);
+    if (amountBdt > remainingReceivable + 0.01) {
+      res.status(400).json({
+        error: `Amount (৳${amountBdt}) exceeds remaining order receivable (৳${remainingReceivable.toFixed(2)}).`,
+      });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    if (!Array.isArray(db.usdOrderPayments)) db.usdOrderPayments = [];
+    const orderPayment: UsdOrderPayment = {
+      id: generateId('col'),
+      collectionCode: nextCode(
+        'COL',
+        db.usdOrderPayments.map((c) => c.collectionCode),
+      ),
+      orderId: order.id,
+      customerId: order.customerId,
+      dateTime: body.dateTime ? new Date(body.dateTime).toISOString() : nowIso,
+      method: account.method,
+      accountId: account.id,
+      amountBdt: Math.round((amountBdt + Number.EPSILON) * 100) / 100,
+      charge: Math.round((charge + Number.EPSILON) * 100) / 100,
+      notes: (body.notes ?? '').trim(),
+      createdBy: actor,
+      createdAt: nowIso,
+    };
+
+    db.usdOrderPayments.push(orderPayment);
+    const buyer = db.customers.find((c) => c.id === order.customerId);
+    appendAudit(
+      db,
+      'USD_PAYMENT_COLLECTED',
+      'USD Collection',
+      orderPayment.collectionCode,
+      actor,
+      `Collected ৳${orderPayment.amountBdt} (${account.method} · ${account.name}) from ${buyer?.name ?? 'Buyer'} for ${order.orderCode}`,
+    );
+    writeDb(db);
+    res.status(201).json({ orderPayment, state: db });
   });
 
   app.put('/api/settings', (req, res) => {
@@ -1832,11 +2062,23 @@ async function startServer(): Promise<void> {
 
   app.post('/api/master/staff', (req, res) => {
     const db = readDb();
-    const body = req.body as { name?: string; role?: string; phone?: string };
+    const body = req.body as {
+      name?: string;
+      role?: string;
+      deskRole?: DeskRole;
+      phone?: string;
+    };
     if (!body.name || !body.name.trim()) {
       res.status(400).json({ error: 'Staff / operator name is required.' });
       return;
     }
+    const deskRole: DeskRole =
+      body.deskRole === 'owner' ||
+      body.deskRole === 'currency_desk' ||
+      body.deskRole === 'usd_desk' ||
+      body.deskRole === 'payment_desk'
+        ? body.deskRole
+        : 'currency_desk';
     const staff: StaffMember = {
       id: generateId('stf'),
       code: nextCode(
@@ -1845,6 +2087,7 @@ async function startServer(): Promise<void> {
       ),
       name: body.name.trim(),
       role: (body.role ?? 'Operator').trim() || 'Operator',
+      deskRole,
       phone: (body.phone ?? '').trim(),
       active: true,
       createdAt: new Date().toISOString(),
@@ -1861,9 +2104,19 @@ async function startServer(): Promise<void> {
       res.status(404).json({ error: 'Staff member not found.' });
       return;
     }
-    const body = req.body as Partial<Pick<StaffMember, 'name' | 'role' | 'phone' | 'active'>>;
+    const body = req.body as Partial<
+      Pick<StaffMember, 'name' | 'role' | 'deskRole' | 'phone' | 'active'>
+    >;
     if (body.name !== undefined && body.name.trim()) staff.name = body.name.trim();
     if (body.role !== undefined && body.role.trim()) staff.role = body.role.trim();
+    if (
+      body.deskRole === 'owner' ||
+      body.deskRole === 'currency_desk' ||
+      body.deskRole === 'usd_desk' ||
+      body.deskRole === 'payment_desk'
+    ) {
+      staff.deskRole = body.deskRole;
+    }
     if (body.phone !== undefined) staff.phone = body.phone.trim();
     if (typeof body.active === 'boolean') staff.active = body.active;
     writeDb(db);
@@ -2072,7 +2325,7 @@ async function startServer(): Promise<void> {
       'TRANSFER_CREATED',
       'Transfer',
       transfer.transferCode,
-      'Cashier',
+      getActor(req),
       `${fromAcc.name} → ${toAcc.name}: ৳${transfer.amount}${transfer.fee > 0 ? ` (Fee ৳${transfer.fee})` : ''}`,
     );
     writeDb(db);
@@ -2281,7 +2534,7 @@ async function startServer(): Promise<void> {
       'SAR_ALLOCATED',
       'Allocation',
       allocation.allocationCode,
-      'Operator',
+      getActor(req),
       `Allocated ${allocation.allocatedForeignAmount} ${purchase.currency} from ${purchase.txCode} → ${order.orderCode}`,
     );
     writeDb(db);
@@ -2301,7 +2554,7 @@ async function startServer(): Promise<void> {
       'ALLOCATION_REMOVED',
       'Allocation',
       removed.allocationCode,
-      'Operator',
+      getActor(req),
       `Removed allocation of ${removed.allocatedForeignAmount} units`,
     );
     writeDb(db);
@@ -2337,6 +2590,9 @@ async function startServer(): Promise<void> {
       usdDeliveries: Array.isArray(payload.usdDeliveries) ? payload.usdDeliveries : [],
       usdOrderAdjustments: Array.isArray(payload.usdOrderAdjustments)
         ? payload.usdOrderAdjustments
+        : [],
+      usdOrderPayments: Array.isArray(payload.usdOrderPayments)
+        ? payload.usdOrderPayments
         : [],
       transfers: Array.isArray(payload.transfers) ? payload.transfers : [],
       expenses: Array.isArray(payload.expenses) ? payload.expenses : [],
